@@ -522,6 +522,9 @@
       h('div', null, h('b', { text: faits + ' / ' + total }), h('span', { text: 'Arrêts traités' })),
       h('div', null, h('b', { text: String(total - faits) }), h('span', { text: 'Restant à livrer' }))));
     else if (!ch) out.push(h('div', { class: 'card empty', text: 'Aucune livraison prévue ce jour-là.' }));
+    /* avancement de la tournée : un segment par arrêt, allumé une fois traité (la barre d'étapes du film) */
+    if (total && total <= 40) out.push(h('div', { class: 'sw-avance', role: 'img', 'aria-label': faits + ' arrêt(s) traité(s) sur ' + total },
+      Array.from({ length: total }, (x, i) => h('i', { class: i < faits ? 'fait' : null }))));
     P.liste.replaceChildren(...out, ...blocs);
   }
   function carteChauffeur(s, n) {
@@ -539,7 +542,7 @@
         h('div', { class: 'meta', style: 'margin:0' },
           s.bls.map(b => h('span', { class: 'pill neutral', text: 'BL ' + b.numero })),
           (colis || poids) ? h('span', { class: 'pill neutral num', text: [colis ? colis + ' colis' : '', poids ? SP.fmt(poids) + ' kg' : ''].filter(Boolean).join(' · ') }) : null,
-          pillStop(s)),
+          pillStop(s) || h('span', { class: 'pill neutral', text: 'À livrer' })),
         s.bls.filter(b => contenuBL(b)).map(b => h('div', { class: 'pointbox', style: 'padding:8px 10px;gap:4px' }, h('b', { class: 'small', text: 'BL ' + b.numero }), contenuBL(b))),
         s.bls.filter(b => b.note).map(b => h('div', { class: 'notice info', text: 'BL ' + b.numero + ' : ' + b.note })),
         s.fait ? h('div', { class: 'small muted', text: [frHeure(l0.at), l0.signataire ? 'réceptionné par ' + l0.signataire : '', l0.reserves ? 'réserves : ' + l0.reserves : '', l0.commentaire || '', etatEmail(l0)].filter(Boolean).join(' · ') }) : null,

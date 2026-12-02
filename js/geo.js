@@ -169,7 +169,8 @@
       clamp(); ask();
     };
     this.center = function (lat, lon, z) { cx = wx(lon); cy = wy(lat); if (z) scale = 256 * Math.pow(2, z); userMoved = true; ask(); };
-    this.destroy = function () { ro.disconnect(); cancelAnimationFrame(raf); root.remove(); ctl.remove(); note.remove(); };
+    this.destroy = function () { ro.disconnect(); cancelAnimationFrame(raf); window.removeEventListener('sp-theme', ask); root.remove(); ctl.remove(); note.remove(); };
+    window.addEventListener('sp-theme', ask); // bascule jour/nuit : la carte se redessine avec les nouvelles couleurs
 
     /* gestes */
     const ptrs = new Map(); let tap = null, pinch = 0;
@@ -202,6 +203,7 @@
       if (!W) return;
       const C = { sea: css('--map-sea'), land: css('--map-land'), edge: css('--map-edge'), dot: css('--map-dot'), label: css('--map-label'), accent: css('--accent'), onAccent: css('--on-accent'), brand: css('--brand'), ok: css('--ok'), ink: css('--ink') };
       const font = getComputedStyle(document.body).fontFamily;
+      const lueur = Number(css('--map-lueur')) || 0; // mode nuit : le circuit et les arrêts à livrer luisent, comme la carte du film
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = C.sea; ctx.fillRect(0, 0, W, H);
       const vx0 = cx - W / 2 / scale, vx1 = cx + W / 2 / scale, vy0 = cy - H / 2 / scale, vy1 = cy + H / 2 / scale;
@@ -242,7 +244,9 @@
         const path = () => { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); };
         ctx.lineCap = 'round';
         path(); ctx.strokeStyle = C.land; ctx.lineWidth = 8; ctx.stroke();
+        if (lueur) { ctx.shadowColor = C.accent; ctx.shadowBlur = lueur; }
         path(); ctx.strokeStyle = C.accent; ctx.lineWidth = 4.5; ctx.stroke();
+        ctx.shadowBlur = 0;
         ctx.fillStyle = C.accent;
         for (let i = 0; i + 1 < pts.length; i++) {
           const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 44) continue;
@@ -261,7 +265,9 @@
       data.arrets.forEach(a => {
         const x = sx(wx(a.lon)), y = sy(wy(a.lat)), sel = data.sel === a.id;
         ctx.beginPath(); ctx.arc(x, y, sel ? 15 : 12, 0, 6.3);
+        if (lueur && !a.fait && !a.hors) { ctx.shadowColor = C.accent; ctx.shadowBlur = lueur * 1.3; }
         ctx.fillStyle = a.fait ? C.ok : (a.hors ? C.dot : C.accent); ctx.fill();
+        ctx.shadowBlur = 0;
         ctx.strokeStyle = sel ? C.ink : '#fff'; ctx.lineWidth = sel ? 3 : 2; ctx.stroke();
         ctx.fillStyle = a.fait || a.hors ? '#fff' : C.onAccent; ctx.font = '700 12px ' + font; ctx.fillText(a.label || '', x, y + 1);
         hits.push({ x, y, id: a.id });

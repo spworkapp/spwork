@@ -83,6 +83,10 @@
   }
   const descApp = id => (A_VENIR.find(a => a.id === id) || {});
 
+  /* le titre « SP WORK » : le bref décalage de couleurs du film, à sa première apparition seulement */
+  let titreVu = false;
+  const titreAccueil = () => { const t = SP.titre ? SP.titre('h1', !titreVu) : h('h1', { text: 'SP WORK' }); titreVu = true; return t; };
+
   /* ---------- vue en tuiles (l'ancienne présentation, gardée en repli) ---------- */
   function vueTuiles(actives, aVenir, info, basculer) {
     const tiles = h('div', { class: 'tiles' },
@@ -94,7 +98,8 @@
         h('span', { class: 'ticon' }, SP.icon(a.icone)), h('b', { text: a.nom }), h('span', { class: 'tdesc', text: a.desc }), h('span', { class: 'pill neutral', text: 'À construire' }))));
     return h('div', { class: 'home' },
       h('div', { class: 'home-head' },
-        h('div', null, h('h1', { text: 'SP WORK' }), h('div', { class: 'muted', text: 'Les outils du quotidien de SP Emballage · ' + SP.frDate(SP.today()) })),
+        h('div', null, h('p', { class: 'sw-etiquette', text: '// Notre application interne' }), titreAccueil(),
+          h('div', { class: 'muted', text: 'Les outils du quotidien de SP Emballage · ' + SP.frDate(SP.today()) })),
         basculer ? h('button', { class: 'btn sm', type: 'button', onclick: basculer }, 'Vue 3D') : null),
       h('h2', { text: 'Apps en service' }), tiles,
       h('h2', { text: 'Prochaines apps' }), soon);
@@ -175,9 +180,10 @@
     const canvas = h('canvas', { 'aria-hidden': 'true' });
     const labels = h('div', { class: 'l3d-box' });
     const btnListe = h('button', { class: 'btn sm', type: 'button', onclick: act.liste }, 'Vue liste');
-    root.append(canvas, labels,
+    root.append(canvas, labels, SP.hud ? SP.hud() : '',
       h('div', { class: 'h3-head' },
-        h('div', null, h('h1', { text: 'SP WORK' }), h('div', { class: 'muted small' }, h('span', { class: 'h3-long', text: 'Les outils du quotidien de SP Emballage · ' }), SP.frDate(SP.today()))),
+        h('div', null, h('p', { class: 'sw-etiquette', text: '// Notre application interne' }), titreAccueil(),
+          h('div', { class: 'muted small' }, h('span', { class: 'h3-long', text: 'Les outils du quotidien de SP Emballage · ' }), SP.frDate(SP.today()))),
         btnListe),
       h('div', { class: 'h3-hint', text: 'Touchez une app pour l’ouvrir. Glissez pour faire tourner la caisse.' }));
 
@@ -333,7 +339,7 @@
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
     const monde = new THREE.Group(); scene.add(monde);
 
-    scene.add(new THREE.HemisphereLight(0xFFF6EA, 0x3A4550, envTex ? 0.32 : 0.78));
+    const hemi = new THREE.HemisphereLight(0xFFF6EA, 0x3A4550, envTex ? 0.32 : 0.78); scene.add(hemi);
     const soleil = new THREE.DirectionalLight(0xFFF1DC, envTex ? 1.0 : 1.1);
     soleil.position.set(4, 9, 6); soleil.castShadow = true;
     soleil.shadow.mapSize.set(petit ? 1024 : 2048, petit ? 1024 : 2048);
@@ -344,6 +350,24 @@
 
     const sol = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: .2 }));
     sol.rotation.x = -Math.PI / 2; sol.receiveShadow = true; monde.add(sol);
+    /* décor de nuit, repris du film : sol quadrillé orange qui s'estompe au loin et nappe de lumière sous la palette */
+    const RG = 15, PAS = 0.75, gPos = [], gCol = [];
+    const trait = (x1, z1, x2, z2) => {
+      for (let i = 0; i < 24; i++) {
+        const a = i / 24, b = (i + 1) / 24, seg = [[x1 + (x2 - x1) * a, z1 + (z2 - z1) * a], [x1 + (x2 - x1) * b, z1 + (z2 - z1) * b]];
+        for (const [x, z] of seg) { const f = Math.pow(Math.max(0, 1 - Math.hypot(x, z) / RG), 1.7) * 0.6; gPos.push(x, 0, z); gCol.push(0.94 * f, 0.26 * f, 0.07 * f); }
+      }
+    };
+    for (let k = -RG; k <= RG + 1e-6; k += PAS) { trait(k, -RG, k, RG); trait(-RG, k, RG, k); }
+    const gGrille = new THREE.BufferGeometry();
+    gGrille.setAttribute('position', new THREE.Float32BufferAttribute(gPos, 3)); gGrille.setAttribute('color', new THREE.Float32BufferAttribute(gCol, 3));
+    const grille = new THREE.LineSegments(gGrille, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    grille.position.y = 0.004; monde.add(grille);
+    const cNappe = document.createElement('canvas'); cNappe.width = cNappe.height = 256;
+    { const x = cNappe.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+      g.addColorStop(0, 'rgba(255,120,50,.9)'); g.addColorStop(.3, 'rgba(240,66,18,.36)'); g.addColorStop(1, 'rgba(240,66,18,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256); }
+    const nappe = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cNappe), transparent: true, opacity: .5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    nappe.rotation.x = -Math.PI / 2; nappe.position.y = 0.002; monde.add(nappe);
     const Mat = (color, rough, metal) => new THREE.MeshStandardMaterial({ color, roughness: rough == null ? .85 : rough, metalness: metal || 0 });
     const ombre = m => { m.castShadow = true; m.receiveShadow = true; return m; };
     // modèle glTF : ombres portées et reçues (sauf les marquages transparents)
@@ -452,19 +476,33 @@
     const gPous = new THREE.BufferGeometry(); gPous.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
     const mPous = new THREE.PointsMaterial({ size: 0.035, transparent: true, opacity: 0, depthWrite: false });
     caisse.add(new THREE.Points(gPous, mPous));
+    let nuit = false, matCopeaux = null;
     function theme() {
-      const dk = sombre();
-      mFaisceau.blending = dk ? THREE.AdditiveBlending : THREE.NormalBlending; mFaisceau.color.set(dk ? 0xFFC76A : 0xF0B04A); mFaisceau.needsUpdate = true;
-      mPous.blending = dk ? THREE.AdditiveBlending : THREE.NormalBlending; mPous.color.set(dk ? 0xFFE3A8 : 0xB07A2E); mPous.needsUpdate = true;
+      const dk = nuit = sombre();
+      mFaisceau.blending = dk ? THREE.AdditiveBlending : THREE.NormalBlending; mFaisceau.color.set(dk ? 0xFF7A30 : 0xF0B04A); mFaisceau.needsUpdate = true;
+      mPous.blending = dk ? THREE.AdditiveBlending : THREE.NormalBlending; mPous.color.set(dk ? 0xFFB070 : 0xB07A2E); mPous.needsUpdate = true;
       sol.material.opacity = dk ? .4 : .2;
+      // la lumière qui sort de la caisse : dorée de jour, orange de nuit (et plus douce, pour ne pas brûler le bois sur fond noir)
+      lueur.color.set(dk ? 0xFF8A3D : 0xFFC46E); haloCaisse.material.color.set(dk ? 0xFF7A30 : 0xFFC46E);
+      soleil.intensity = dk ? 0.82 : (envTex ? 1.0 : 1.1);
+      // les copeaux de calage rougeoient comme des braises
+      if (matCopeaux) { matCopeaux.color.set(dk ? 0xA8622E : 0xE4CA9C); matCopeaux.emissive.set(dk ? 0xD2470F : 0x000000); matCopeaux.emissiveIntensity = dk ? 0.5 : 1; }
+      // nuit : peu de lumière d'ambiance, contre-jour orange sur les arêtes, sol quadrillé et nappe de lumière (l'éclairage du film)
+      grille.visible = nappe.visible = dk;
+      hemi.intensity = dk ? (envTex ? 0.1 : 0.42) : (envTex ? 0.32 : 0.78);
+      contre.color.set(dk ? 0xFF5A1F : 0xA9C4DA); contre.intensity = dk ? 1.6 : 0.55;
+      appoint.intensity = dk ? 0.2 : 0.25;
+      scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => { if (mt.userData && mt.userData.env != null) mt.envMapIntensity = mt.userData.env * (dk ? 0.42 : 1); }); });
     }
     theme();
     const mq = matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener ? mq.addEventListener('change', theme) : mq.addListener(theme);
+    window.addEventListener('sp-theme', theme);
 
     // frisure de bois (calage)
     const NP = petit ? 60 : 110;
-    const chips = new THREE.InstancedMesh(new THREE.TorusGeometry(0.06, 0.013, 5, 16, Math.PI * 1.7), Mat(0xE4CA9C, .8), NP);
+    matCopeaux = Mat(0xE4CA9C, .8);
+    const chips = new THREE.InstancedMesh(new THREE.TorusGeometry(0.06, 0.013, 5, 16, Math.PI * 1.7), matCopeaux, NP);
     chips.castShadow = true; chips.receiveShadow = true; monde.add(chips);
     const P = [], mannequin = new THREE.Object3D();
     function chipsInit() {
@@ -617,15 +655,16 @@
       g.visible = false; scene.add(g);
       const pill = a.id === 'livraison' ? info.pill() : h('span', { class: 'pill ok', text: 'En service' });
       const lb = btn('actif', [h('b', { text: a.nom }), pill], () => ouvrir(mods.find(m => m.app === a)));
-      mods.push({ app: a, actif: true, g, lb, rang: i, f: 0 });
+      mods.push({ app: a, actif: true, g, lb, rang: i, f: 0, vu: 0 });
     });
     aVenir.forEach((a, i) => {
       const g = caisseApp(a.icone, 0.42, false); g.visible = false; monde.add(g);
       const lb = btn('soon', [h('b', { text: a.nom }), h('span', { class: 'small muted', text: 'À construire' })], () => act.fiche(a));
-      mods.push({ app: a, actif: false, g, lb, rang: i, f: 0 });
+      mods.push({ app: a, actif: false, g, lb, rang: i, f: 0, vu: 0 });
     });
     mods.forEach((m, k) => m.g.traverse(o => { o.userData.mod = k; o.castShadow = false; }));
-    scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => { if (mt.isMeshStandardMaterial && !mt.isMeshPhysicalMaterial && mt.metalness < 0.5) mt.envMapIntensity = 0.5; }); });
+    scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => { if (mt.isMeshStandardMaterial && !mt.isMeshPhysicalMaterial && mt.metalness < 0.5) mt.envMapIntensity = 0.5; if (mt.isMeshStandardMaterial) mt.userData.env = mt.envMapIntensity; }); });
+    theme(); // les reflets d'ambiance suivent le mode jour ou nuit, une fois toutes les maquettes en place
     logo.src = 'logo.png';
 
     let ouverture = null; // { m, t }
@@ -633,6 +672,7 @@
       if (!m || ouverture) return;
       if (reduit) { act.ouvrir(m.app.id); return; }
       ouverture = { m, t: performance.now() / 1000 };
+      root.classList.add('sw-warp'); // filés de lumière, comme le passage « à la vitesse supérieure » du film
     }
 
     /* --- interactions --- */
@@ -682,7 +722,7 @@
     let t0 = 0, eclate = false, phase = 0, dernier = performance.now() / 1000, raf = 0;
     const tempsScene = () => performance.now() / 1000 - t0;
     function rejouer(court) {
-      t0 = performance.now() / 1000; eclate = false; ouverture = null;
+      t0 = performance.now() / 1000; eclate = false; ouverture = null; root.classList.remove('sw-warp');
       chipsInit();
       if (reduit) { t0 -= 9; eclat(); eclate = true; for (let i = 0; i < 360; i++) chipsPas(1 / 60); }
       else if (court) { t0 -= 3.0; eclat(); eclate = true; for (let i = 0; i < 360; i++) chipsPas(1 / 60); }
@@ -736,9 +776,9 @@
       couvercle.rotation.x = -2.3 * ouvre;
 
       const allume = prog(t, 2.3, 3.3), pouls = reduit ? 1 : 0.85 + 0.15 * Math.sin(now * 2.2);
-      lueur.intensity = 1.7 * allume * pouls;
-      haloCaisse.material.opacity = (sombre() ? 0.6 : 0.2) * allume * pouls;
-      mFaisceau.opacity = (sombre() ? 0.5 : 0.28) * allume * pouls;
+      lueur.intensity = (nuit ? 0.95 : 1.7) * allume * pouls;
+      haloCaisse.material.opacity = (nuit ? 0.34 : 0.2) * allume * pouls;
+      mFaisceau.opacity = (nuit ? 0.17 : 0.28) * allume * pouls;
       mPous.opacity = 0.9 * allume;
       if (allume > 0 && !reduit) { for (let i = 0; i < ND; i++) { dPos[i * 3 + 1] += dV[i] * dt; if (dPos[i * 3 + 1] > H + 3.4) dPos[i * 3 + 1] = H; } gPous.attributes.position.needsUpdate = true; }
 
@@ -770,7 +810,7 @@
           let vitRoues = reduit ? 0 : 4;
           if (ud.pin) ud.pin.position.y = 0.045 + (reduit ? 0 : Math.abs(Math.sin(now * 2.4)) * 0.06);
           if (ud.onde) { const c = (now * 0.7) % 1; ud.onde.scale.setScalar(1 + c * 4); ud.onde.material.opacity = reduit ? 0 : 0.7 * (1 - c); }
-          if (ud.phare) { const on = prog(t, st + 1.0, st + 1.4); const clig = on > 0 && on < 1 ? (Math.sin(now * 40) > 0 ? 1 : 0.3) : 1; ud.phare.emissiveIntensity = 0.15 + 2.2 * on * clig; ud.halos.forEach(hl => { hl.material.opacity = (sombre() ? 0.9 : 0.55) * on * clig; }); }
+          if (ud.phare) { const on = prog(t, st + 1.0, st + 1.4); const clig = on > 0 && on < 1 ? (Math.sin(now * 40) > 0 ? 1 : 0.3) : 1; ud.phare.emissiveIntensity = 0.15 + 2.2 * on * clig; ud.halos.forEach(hl => { hl.material.opacity = (nuit ? 0.62 : 0.55) * on * clig; }); }
           // ouverture : le camion démarre et sort de l'écran, les autres apps viennent vers l'écran
           if (ouverture && ouverture.m === m) {
             const dtO = now - ouverture.t;
@@ -796,12 +836,13 @@
           m.g.scale.setScalar(0.25 + 0.75 * Math.min(1, p));
         }
         // étiquette
-        v.set(0, m.actif ? 0.95 : 0.85, 0); m.g.localToWorld(v);
+        v.set(0, m.actif ? 0.95 : 0.62, 0); m.g.localToWorld(v);
         const devant = m.actif || (m.g.getWorldPosition(dir.clone()).z > -0.2);
         v.project(camera);
         const on = p >= 1 && devant && v.z < 1 && !(ouverture && ouverture.m === m);
         m.lb.classList.toggle('on', on); m.lb.tabIndex = on ? 0 : -1;
-        m.lb.style.transform = 'translate(' + clamp((v.x * 0.5 + 0.5) * lw, 56, lw - 56) + 'px,' + ((-v.y * 0.5 + 0.5) * lh) + 'px) translate(-50%,-100%)';
+        if (!m.demi || ++m.vu % 40 === 0) m.demi = m.lb.offsetWidth / 2 + 6; // demi-largeur de l'étiquette, relue de temps en temps : elle ne sort jamais de l'écran
+        m.lb.style.transform = 'translate(' + clamp((v.x * 0.5 + 0.5) * lw, Math.min(m.demi, lw / 2), Math.max(lw - m.demi, lw / 2)) + 'px,' + ((-v.y * 0.5 + 0.5) * lh) + 'px) translate(-50%,-100%)';
       });
       camera.getWorldDirection(dir);
       renderer.render(scene, camera);
@@ -811,6 +852,7 @@
     return function detruire() {
       cancelAnimationFrame(raf); ro.disconnect();
       mq.removeEventListener ? mq.removeEventListener('change', theme) : mq.removeListener(theme);
+      window.removeEventListener('sp-theme', theme);
       scene.traverse(o => {
         if (o.geometry) o.geometry.dispose();
         if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => { if (mt.map) mt.map.dispose(); mt.dispose(); });

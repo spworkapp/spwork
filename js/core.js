@@ -50,7 +50,9 @@
     close: 'M6 6l12 12M18 6L6 18',
     target: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 15a3 3 0 100-6 3 3 0 000 6zM12 1v4M12 19v4M1 12h4M19 12h4',
     ext: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
-    clipboard: 'M8 5h8v3H8zM8 6H5v15h14V6h-3M9 12h6M9 16h6'
+    clipboard: 'M8 5h8v3H8zM8 6H5v15h14V6h-3M9 12h6M9 16h6',
+    sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M4.900 19.100l1.800-1.800M17.300 6.700l1.800-1.800',
+    moon: 'M20 14.500A8 8 0 019.500 4a8 8 0 1010.500 10.500z'
   };
   SP.icon = function (name) {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -81,32 +83,114 @@
   SP.fmt = function (n, dec) { return Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: dec || 0, minimumFractionDigits: dec || 0 }); };
   SP.uid = function () { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); };
 
-  /* ---------- curseur « cloueur pneumatique » ----------
-     Remplace la main pour tout ce qui se saisit et se déplace (cartes du Planning, caisse de l'accueil, carte de Livraison).
-     Liseré blanc autour d'un trait foncé : visible sur fond clair comme sur fond sombre. Le point actif est la pointe du clou. */
+  /* ---------- pointeur « main » ----------
+     Pour tout ce qui se saisit et se déplace (cartes du Planning, caisse de l'accueil, carte de Livraison) : main ouverte au repos,
+     main fermée tant qu'on tient. Main claire cernée d'un trait foncé, manchette orange, ombre douce : elle se voit sur fond clair
+     comme sur fond sombre. Le point actif est au creux de la main. */
   (function () {
-    const traits = tir => [
-      '<path d="M9 7h26a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H9z" fill="#E03A14"/>', // corps
-      '<rect x="37" y="8" width="4" height="9" rx="1.5" fill="#4B5157"/>', // culasse
-      '<path d="M26 17h8l-2 16h-7z" fill="#4B5157"/>', // poignée
-      '<path d="M24 19h2v' + (tir ? '3' : '5') + 'h-2z" fill="#26303A"/>', // gâchette
-      '<path d="M5 6h7v27H5z" fill="#4B5157"/>', // tête de frappe
-      '<path d="M11 28l17 4v4l-17-4z" fill="#9AA3AA"/>', // chargeur
-      '<path d="M7 33h3v5H7z" fill="#26303A"/>', // nez
-      '<path d="M13 10h20" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" fill="none"/>' // filet blanc
-    ].join('');
-    const clou = '<path d="M8.5 38v7" stroke="#9AA3AA" stroke-width="1.6"/><path d="M3 41l-2 1M14 41l2 1M4 46l-2 1M13 46l2 1" stroke="#E03A14" stroke-width="1.6" stroke-linecap="round"/>';
-    const svg = tir => '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
-      + '<g stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round" fill="#FFFFFF">' + traits(tir).replace(/fill="[^"]*"/g, '') + (tir ? clou : '') + '</g>'
-      + '<g stroke="#1E252C" stroke-width="1.3" stroke-linejoin="round">' + traits(tir) + (tir ? clou : '') + '</g></svg>';
-    const url = (tir, repli) => 'url("data:image/svg+xml,' + encodeURIComponent(svg(tir)) + '") 8 ' + (tir ? 45 : 39) + ', ' + repli;
-    const prise = url(false, 'grab'), tenu = url(true, 'grabbing');
+    const TRAIT = '#17161A', arr = n => Math.round(n * 100) / 100;
+    /* un doigt : capsule à bout rond, inclinée autour de sa base pour ouvrir la main en éventail */
+    const doigt = (cx, w, haut, angle) => {
+      const r = w / 2, a = angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      const p = (x, y) => { x -= cx; y -= 26; return arr(cx + x * c - y * s) + ' ' + arr(26 + x * s + y * c); };
+      return 'M' + p(cx - r, 28.4) + 'L' + p(cx - r, haut + r) + 'A' + r + ' ' + r + ' 0 0 1 ' + p(cx + r, haut + r) + 'L' + p(cx + r, 28.4) + 'Z';
+    };
+    /* la paume et le pouce d'un seul tracé, puis les quatre doigts (repliés quand la main est fermée) */
+    const formes = tenu => (tenu
+      ? ['M14.9 23.6L15.6 24.6H37.3V29.4C37.3 34.4 34.6 37 33 39.2H21C18.9 37.6 15.4 34.85 13.3 32.13L10.12 27.76A2.6 2.6 0 0 1 14.32 24.7Z',
+        doigt(17.5, 5, 16.4, -3), doigt(23.5, 5.2, 15.2, -1), doigt(29.5, 5, 16, 1.5), doigt(35.1, 4.4, 18.2, 4)]
+      : ['M14.75 22.6L15.6 24.6H37.3V29.4C37.3 34.4 34.6 37 33 39.2H21C18.9 37.6 15.55 35.31 13.33 33.01L5.34 24.74A2.6 2.6 0 0 1 9.08 21.12L12.56 24.72Q14.6 26.4 14.75 22.6Z',
+        doigt(17.5, 5, 7.6, -5.5), doigt(23.5, 5.2, 4.6, -1.5), doigt(29.5, 5, 6.6, 3), doigt(35.1, 4.4, 11.6, 8)]
+    ).map(d => '<path d="' + d + '"/>').join('');
+    const manchette = '<rect x="19.2" y="37.8" width="15.6" height="4.8" rx="2"/>';
+    /* de bas en haut : l'ombre, la silhouette foncée qui fait le contour et sépare les doigts, la main, la manchette */
+    const svg = (tenu, px) => {
+      const f = formes(tenu);
+      return '<svg xmlns="http://www.w3.org/2000/svg" width="' + px + '" height="' + px + '" viewBox="-0.3 2.8 45 45">'
+        + '<defs><linearGradient id="a" gradientUnits="userSpaceOnUse" x1="0" y1="4.6" x2="0" y2="39"><stop offset=".3" stop-color="#FFFFFF"/><stop offset=".72" stop-color="#EDEDF1"/><stop offset="1" stop-color="#C6C6D0"/></linearGradient>'
+        + '<linearGradient id="b" gradientUnits="userSpaceOnUse" x1="19" y1="38" x2="35" y2="43"><stop offset="0" stop-color="#FF6A2E"/><stop offset="1" stop-color="#D8370F"/></linearGradient>'
+        + '<filter id="o" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur stdDeviation="' + (tenu ? 1 : 1.5) + '"/></filter></defs>'
+        + '<g filter="url(#o)" opacity="' + (tenu ? .5 : .36) + '" transform="translate(0 ' + (tenu ? 1 : 2.1) + ')">' + f + manchette + '</g>'
+        + '<g fill="' + TRAIT + '" stroke="' + TRAIT + '" stroke-width="3" stroke-linejoin="round">' + f + manchette + '</g>'
+        + '<g fill="url(#a)">' + f + '</g><g fill="url(#b)">' + manchette + '</g>'
+        + '<path d="M21.8 39.5H32.2" fill="none" stroke="#FFFFFF" stroke-opacity=".55" stroke-width=".9" stroke-linecap="round"/></svg>';
+    };
+    const image = (tenu, px, x, y) => 'url("data:image/svg+xml,' + encodeURIComponent(svg(tenu, px)) + '") ' + x + ' ' + y;
+    /* 36 px ; au bord de la fenêtre, les navigateurs refusent les pointeurs de plus de 32 px : la même main en 32 px prend alors le relais */
+    const pointeur = (tenu, repli) => image(tenu, 36, 21, 17) + ', ' + image(tenu, 32, 19, 15) + ', ' + repli;
+    const prise = pointeur(false, 'grab'), tenu = pointeur(true, 'grabbing');
     SP.curseur = { prise, tenu };
     const st = document.createElement('style');
     st.textContent = '.pl-card[draggable="true"],.home3d canvas,.map{cursor:' + prise + '}'
       + '.pl-card[draggable="true"]:active,.home3d canvas:active,.map:active{cursor:' + tenu + '}';
     document.head.appendChild(st);
   })();
+
+  /* ---------- thème « cinéma », repris du film SP Emballage × SP WORK (styles dans sp-cinema.css) ----------
+     nuit = l'univers du film, par défaut au bureau ; jour = l'écran du téléphone dans le film, par défaut pour les chauffeurs
+     (plus lisible en plein soleil). Le bouton de la barre du haut bascule, et le choix est gardé sur l'appareil. */
+  /* une ancienne page d'accueil gardée en cache par le navigateur n'a pas encore le lien vers la feuille du thème : on l'ajoute */
+  if (!document.querySelector('link[href*="sp-cinema.css"]')) document.head.appendChild(h('link', { rel: 'stylesheet', href: 'sp-cinema.css' }));
+  const theme = SP.theme = {
+    choisi() { try { const t = localStorage.getItem('spwork.theme'); return t === 'dark' || t === 'light' ? t : ''; } catch (e) { return ''; } },
+    actuel() { return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; },
+    parDefaut() { const p = SP.auth && SP.auth.profil; return p && p.role !== 'bureau' ? 'light' : 'dark'; },
+    /* « passager » : thème d'un écran précis (la connexion est toujours en nuit), sans le retenir pour le prochain lancement */
+    poser(t, passager) {
+      t = t === 'light' ? 'light' : 'dark';
+      const change = document.documentElement.getAttribute('data-theme') !== t;
+      document.documentElement.setAttribute('data-theme', t);
+      const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', t === 'light' ? '#D8370F' : '#0A090B');
+      if (!passager) { try { localStorage.setItem('spwork.theme.dernier', t); } catch (e) { /* sans mémoire locale */ } }
+      majLogo();
+      if (change) { renderStatus(); window.dispatchEvent(new CustomEvent('sp-theme', { detail: t })); }
+    },
+    appliquer() { theme.poser(theme.choisi() || theme.parDefaut()); },
+    basculer() { const t = theme.actuel() === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('spwork.theme', t); } catch (e) { /* sans mémoire locale */ } theme.poser(t); renderStatus(); }
+  };
+  /* logo.png a un fond blanc : pour la nuit, on en tire une version transparente (rouge avivé, gris éclairci), comme sur la carte de fin du film */
+  let logoNuit = null;
+  SP.logoSombre = function () {
+    if (!logoNuit) logoNuit = new Promise(res => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+          const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+          const d = x.getImageData(0, 0, c.width, c.height), p = d.data, borne = v => Math.max(0, Math.min(255, Math.round(v)));
+          for (let i = 0; i < p.length; i += 4) {
+            const r = p[i], g = p[i + 1], b = p[i + 2];
+            if (r - b > 50 && r - g > 40) { p[i] = 240; p[i + 1] = 66; p[i + 2] = 18; p[i + 3] = borne((255 - g) / 197 * 255); }
+            else { p[i] = 214; p[i + 1] = 217; p[i + 2] = 221; p[i + 3] = borne((255 - r) / 180 * 255); }
+          }
+          x.putImageData(d, 0, 0); res(c.toDataURL('image/png'));
+        } catch (e) { res(''); }
+      };
+      img.onerror = () => res('');
+      img.src = 'logo.png';
+    });
+    return logoNuit;
+  };
+  function majLogo() {
+    const box = document.querySelector('#sp-top .sp-logo'), img = box && box.querySelector('img');
+    if (!img) return;
+    if (theme.actuel() === 'light') { box.classList.remove('nuit'); if (img.getAttribute('src') !== 'logo.png') img.setAttribute('src', 'logo.png'); return; }
+    SP.logoSombre().then(u => { if (u && theme.actuel() === 'dark') { img.setAttribute('src', u); box.classList.add('nuit'); } });
+  }
+  /* le titre du film : « SP » orange, « WORK » argenté */
+  SP.titre = function (tag, glitch) {
+    return h(tag || 'h1', { class: 'sw-titre' + (glitch ? ' sw-glitch' : ''), 'data-t': 'SP WORK', 'aria-label': 'SP WORK' },
+      h('span', { class: 'a', 'aria-hidden': 'true', text: 'SP' }), ' ', h('span', { class: 'b', 'aria-hidden': 'true', text: 'WORK' }));
+  };
+  /* repères d'angle du film (simple décor) ; l'horloge en bas à droite tourne comme le compteur du film */
+  const heure = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  SP.hud = function () {
+    return h('div', { class: 'sw-hud', 'aria-hidden': 'true' },
+      h('i', { class: 'c1' }), h('i', { class: 'c2' }), h('i', { class: 'c3' }), h('i', { class: 'c4' }),
+      h('span', { class: 't1', text: 'SP Emballage · Salsini Perraud' }), h('span', { class: 't2', text: 'SP WORK — ' + new Date().getFullYear() }),
+      h('span', { class: 't3', text: 'Genas · Saint-Priest' }), h('span', { class: 't4 sw-horloge', text: heure() }));
+  };
+  setInterval(() => { document.querySelectorAll('.sw-horloge').forEach(e => { e.textContent = heure(); }); }, 1000);
 
   /* ---------- messages ---------- */
   SP.toast = function (msg, err) {
@@ -322,15 +406,36 @@
     const el = document.getElementById('sp-status');
     if (!el) return;
     el.replaceChildren();
-    if (!sb) { el.className = 'local'; el.append(h('span', { class: 'dot' }), h('span', { class: 'lbl', text: 'Essai sans enregistrement' })); return; }
+    const nuit = theme.actuel() === 'dark', lib = nuit ? 'Passer en mode jour' : 'Passer en mode nuit';
+    const bascule = h('button', { class: 'sw-theme', type: 'button', title: lib, 'aria-label': lib, onclick: () => theme.basculer() }, SP.icon(nuit ? 'sun' : 'moon'));
+    if (!sb) { el.className = 'local'; el.append(h('span', { class: 'dot' }), h('span', { class: 'lbl', text: 'Essai sans enregistrement' }), bascule); return; }
     el.className = '';
-    if (auth.profil) el.append(h('span', { class: 'lbl', text: auth.profil.nom || auth.profil.email || '' }),
-      h('button', { class: 'btn sm', type: 'button', style: 'min-height:30px;background:transparent;color:inherit;border-color:rgba(255,255,255,.45)', onclick: () => auth.deconnexion() }, 'Quitter'));
+    if (auth.profil) {
+      const nom = auth.profil.nom || auth.profil.email || '';
+      const initiales = nom.split(/[\s.@_-]+/).filter(Boolean).slice(0, 2).map(m => m.charAt(0).toUpperCase()).join('');
+      el.append(bascule, h('span', { class: 'sw-avatar', 'aria-hidden': 'true', text: initiales || 'SP' }), h('span', { class: 'lbl', text: nom }),
+        h('button', { class: 'btn sm', type: 'button', style: 'min-height:30px;background:transparent;color:inherit;border-color:rgba(255,255,255,.45)', onclick: () => auth.deconnexion() }, 'Quitter'));
+    }
   }
 
+  /* la carte titre du film sert de décor aux écrans de connexion et d'attente : halo, sol quadrillé, repères d'angle */
+  function scene(carte) {
+    const marque = h('img', { class: 'sw-marque', alt: 'SP Emballage', style: 'display:none' });
+    SP.logoSombre().then(u => { if (u) { marque.src = u; marque.style.display = ''; } });
+    return h('div', { class: 'sw-scene' },
+      h('div', { class: 'sw-sol', 'aria-hidden': 'true' }), SP.hud(),
+      h('div', { class: 'sw-bloc' },
+        marque,
+        h('p', { class: 'sw-etiquette', text: '// Notre application interne' }),
+        SP.titre('h1', true),
+        h('div', { class: 'sw-filet', 'aria-hidden': 'true' }),
+        h('p', { class: 'sw-accroche', text: 'Les outils du quotidien de SP Emballage.' })),
+      carte,
+      h('p', { class: 'sw-pied', text: 'Caisserie · Emballage · Logistique · Livraison connectée' }));
+  }
   function ecranConnexion(main) {
     let creer = false;
-    const box = h('div', { class: 'card stack', style: 'max-width:420px;margin:32px auto;padding:20px' });
+    const box = h('div', { class: 'sw-carte' });
     function draw(msg) {
       const email = h('input', { class: 'input', id: 'cx-email', type: 'email', autocomplete: 'username', inputmode: 'email' });
       const mdp = h('input', { class: 'input', id: 'cx-mdp', type: 'password', autocomplete: creer ? 'new-password' : 'current-password' });
@@ -351,20 +456,20 @@
         h('label', { class: 'field' }, h('span', { text: 'E-mail' }), email),
         h('label', { class: 'field' }, h('span', { text: 'Mot de passe' }), mdp),
         btn);
-      box.replaceChildren(...[h('h1', { text: creer ? 'Créer mon compte' : 'Connexion à SP WORK', style: 'font-size:1.6rem' }),
+      box.replaceChildren(...[h('h2', { text: creer ? 'Créer mon compte' : 'Connexion', style: 'font-size:1.4rem' }),
         msg ? h('div', { class: 'notice', text: msg }) : null, form,
         h('button', { class: 'btn ghost', type: 'button', onclick: () => { creer = !creer; draw(); } }, creer ? 'J\'ai déjà un compte' : 'Première visite : créer mon compte'),
         creer ? h('div', { class: 'small muted', text: 'Après la création, un responsable doit activer votre compte avant le premier accès.' }) : null].filter(Boolean));
     }
-    draw(); main.appendChild(box);
+    draw(); main.appendChild(scene(box));
   }
   function ecranAttente(main) {
-    main.appendChild(h('div', { class: 'card stack', style: 'max-width:460px;margin:32px auto;padding:20px' },
-      h('h1', { text: 'Compte en attente d\'activation', style: 'font-size:1.5rem' }),
+    main.appendChild(scene(h('div', { class: 'sw-carte', style: 'max-width:460px' },
+      h('h2', { text: 'Compte en attente d\'activation', style: 'font-size:1.4rem' }),
       h('p', { style: 'margin:0', text: 'Votre compte est créé. Un responsable doit l\'activer dans SP WORK (Livraison > Réglages > Utilisateurs). Revenez ensuite sur cette page.' }),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', type: 'button', onclick: async () => { const s = auth.session; auth.profil = null; auth.session = null; await onSession(s); } }, 'Vérifier à nouveau'),
-        h('button', { class: 'btn', type: 'button', onclick: () => auth.deconnexion() }, 'Changer de compte'))));
+        h('button', { class: 'btn', type: 'button', onclick: () => auth.deconnexion() }, 'Changer de compte')))));
   }
 
   /* ---------- import de fichiers Excel / CSV ---------- */
@@ -493,26 +598,35 @@
   function clear() {
     if (unmount) { try { unmount(); } catch (e) { /* rien */ } unmount = null; }
     document.getElementById('sp-layers').replaceChildren();
-    const main = document.getElementById('sp-main'); main.replaceChildren(); return main;
+    const main = document.getElementById('sp-main'); main.replaceChildren(); main.removeAttribute('data-app'); return main;
   }
+  /* à chaque changement d'écran : la ligne laser de la barre du haut se retrace et le contenu entre en fondu */
+  function passage() { const r = document.getElementById('sp-root'); r.classList.remove('sw-passe'); void r.offsetWidth; r.classList.add('sw-passe'); }
   function route() {
     if (sb && !(auth.profil && auth.profil.actif)) return;
     let id = (location.hash || '').replace(/^#/, '');
     if (!auth.estBureau()) id = 'ma-tournee';
     const app = SP.apps.find(a => a.id === id && a.mount) || SP.apps.find(a => a.id === 'accueil');
     const main = clear();
+    main.setAttribute('data-app', app.id);
     document.getElementById('sp-title').textContent = app.id === 'accueil' ? '' : app.nom;
+    passage();
     unmount = app.mount(main) || null;
   }
   /* choisit l'écran selon la session : connexion, attente d'activation, ou l'application */
   function gate() {
-    renderStatus();
-    if (!sb) { route(); return; }
-    if (!auth.session) { document.getElementById('sp-title').textContent = ''; ecranConnexion(clear()); return; }
-    if (!auth.profil || !auth.profil.actif) { document.getElementById('sp-title').textContent = ''; ecranAttente(clear()); return; }
+    const racine = document.getElementById('sp-root');
+    if (sb && !(auth.session && auth.profil && auth.profil.actif)) {
+      racine.classList.add('sw-nu'); theme.poser('dark', true); renderStatus(); // plein écran, toujours en nuit : la carte titre du film
+      document.getElementById('sp-title').textContent = '';
+      if (!auth.session) ecranConnexion(clear()); else ecranAttente(clear());
+      return;
+    }
+    racine.classList.remove('sw-nu'); theme.appliquer(); renderStatus();
     route();
   }
   SP.start = async function () {
+    majLogo();
     document.getElementById('sp-home').addEventListener('click', () => SP.go(auth.estBureau() ? 'accueil' : 'ma-tournee'));
     window.addEventListener('hashchange', route);
     if (!sb) { auth.profils = new Map(ESSAI_PROFILS.map(p => [p.id, p])); auth.profil = ESSAI_PROFILS[0]; gate(); return; }
