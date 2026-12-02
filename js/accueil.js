@@ -476,7 +476,7 @@
     const gPous = new THREE.BufferGeometry(); gPous.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
     const mPous = new THREE.PointsMaterial({ size: 0.035, transparent: true, opacity: 0, depthWrite: false });
     caisse.add(new THREE.Points(gPous, mPous));
-    let nuit = false, matCopeaux = null;
+    let nuit = false; const matCopeaux = Mat(0xE4CA9C, .8); // la matière des « SP » de calage (plus bas), teintée selon le thème
     function theme() {
       const dk = nuit = sombre();
       mFaisceau.blending = dk ? THREE.AdditiveBlending : THREE.NormalBlending; mFaisceau.color.set(dk ? 0xFF7A30 : 0xF0B04A); mFaisceau.needsUpdate = true;
@@ -485,8 +485,8 @@
       // la lumière qui sort de la caisse : dorée de jour, orange de nuit (et plus douce, pour ne pas brûler le bois sur fond noir)
       lueur.color.set(dk ? 0xFF8A3D : 0xFFC46E); haloCaisse.material.color.set(dk ? 0xFF7A30 : 0xFFC46E);
       soleil.intensity = dk ? 0.82 : (envTex ? 1.0 : 1.1);
-      // les copeaux de calage rougeoient comme des braises
-      if (matCopeaux) { matCopeaux.color.set(dk ? 0xA8622E : 0xE4CA9C); matCopeaux.emissive.set(dk ? 0xD2470F : 0x000000); matCopeaux.emissiveIntensity = dk ? 0.5 : 1; }
+      // les « SP » de calage : rouge de la marque de jour (la teinte de la cabine du camion, qui tient sous la lumière vive), braises de nuit
+      matCopeaux.color.set(dk ? 0xA8622E : 0xC22A0C); matCopeaux.emissive.set(dk ? 0xD2470F : 0x000000); matCopeaux.emissiveIntensity = dk ? 0.5 : 1;
       // nuit : peu de lumière d'ambiance, contre-jour orange sur les arêtes, sol quadrillé et nappe de lumière (l'éclairage du film)
       grille.visible = nappe.visible = dk;
       hemi.intensity = dk ? (envTex ? 0.1 : 0.42) : (envTex ? 0.32 : 0.78);
@@ -499,30 +499,80 @@
     mq.addEventListener ? mq.addEventListener('change', theme) : mq.addListener(theme);
     window.addEventListener('sp-theme', theme);
 
-    // frisure de bois (calage)
-    const NP = petit ? 60 : 110;
-    matCopeaux = Mat(0xE4CA9C, .8);
-    const chips = new THREE.InstancedMesh(new THREE.TorusGeometry(0.06, 0.013, 5, 16, Math.PI * 1.7), matCopeaux, NP);
-    chips.castShadow = true; chips.receiveShadow = true; monde.add(chips);
-    const P = [], mannequin = new THREE.Object3D();
+    /* le « SP » du logo en fil rond, d'une seule pièce : le S touche le fût du P.
+       h : hauteur des lettres, r : rayon du fil, n : facettes autour du fil. Renvoie aussi la ligne médiane, qui sert à poser la pièce au sol. */
+    function geoSP(h, r, n, fin) {
+      const pos = [], nor = [], idx = [], ame = [];
+      // tracés relevés sur le logo (1 = hauteur des capitales), ramenés au centre de la pièce
+      const pt = p => new THREE.Vector3((p[0] - 0.667) * h, (p[1] - 0.49) * h, 0);
+      const courbe = (pts, seg) => new THREE.CatmullRomCurve3(pts.map(pt), false, 'centripetal').getSpacedPoints(seg);
+      // un fil le long d'un tracé à plat ; bouts : fermer ses deux extrémités
+      const fil = (pts, bouts) => {
+        const m = pts.length, base = pos.length / 3, dir = [];
+        for (let i = 0; i < m; i++) {
+          const a = pts[Math.max(0, i - 1)], b = pts[Math.min(m - 1, i + 1)], p = pts[i], l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+          const tx = (b.x - a.x) / l, ty = (b.y - a.y) / l; dir.push(tx, ty); ame.push(p);
+          for (let j = 0; j < n; j++) {
+            const f = j / n * Math.PI * 2, c = Math.cos(f), s = Math.sin(f);
+            pos.push(p.x - ty * c * r, p.y + tx * c * r, s * r); nor.push(-ty * c, tx * c, s);
+          }
+          if (i) for (let j = 0; j < n; j++) { const A = base + (i - 1) * n + j, B = base + (i - 1) * n + (j + 1) % n; idx.push(A, B, A + n, B, B + n, A + n); }
+        }
+        if (bouts) [0, m - 1].forEach(i => {
+          const p = pts[i], sg = i ? 1 : -1, tx = dir[i * 2] * sg, ty = dir[i * 2 + 1] * sg, c = pos.length / 3, o = base + i * n;
+          pos.push(p.x + tx * r * 0.5, p.y + ty * r * 0.5, 0); nor.push(tx, ty, 0);
+          for (let j = 0; j < n; j++) i ? idx.push(c, o + j, o + (j + 1) % n) : idx.push(c, o + (j + 1) % n, o + j);
+        });
+      };
+      fil(courbe([[.579, .912], [.496, .939], [.355, .945], [.198, .917], [.102, .843], [.069, .736], [.099, .636], [.165, .575], [.355, .512],
+        [.545, .43], [.608, .364], [.638, .281], [.615, .182], [.529, .091], [.331, .033], [.182, .05], [.036, .112]], fin ? 26 : 20), true);
+      fil(courbe([[.74, .937], [.873, .937], [1.005, .937], [1.137, .906], [1.228, .826], [1.264, .702], [1.233, .575], [1.14, .488], [1.005, .455], [.873, .455], [.74, .455]], fin ? 14 : 11), false);
+      fil([pt([.74, .03]), pt([.74, .97])], true);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+      return { g, ame };
+    }
+
+    // calage : de petits « SP » en fil de bois, le monogramme du logo
+    const NP = petit ? 42 : 70, HS = 0.18, RS = 0.0125;
+    const sp = geoSP(HS, RS, petit ? 5 : 6, !petit);
+    const chips = new THREE.InstancedMesh(sp.g, matCopeaux, NP);
+    chips.castShadow = true; chips.receiveShadow = true; chips.frustumCulled = false; monde.add(chips);
+    const P = [], mannequin = new THREE.Object3D(), eul = new THREE.Euler(), vBas = new THREE.Vector3();
     function chipsInit() {
       P.length = 0;
-      for (let i = 0; i < NP; i++) P.push({ x: rnd(-W / 2 + .18, W / 2 - .18), y: PH + H * rnd(.55, .88), z: rnd(-D / 2 + .18, D / 2 - .18), vx: 0, vy: 0, vz: 0, rx: rnd(0, 6), ry: rnd(0, 6), rz: rnd(0, 6), wx: 0, wy: 0, wz: 0, s: rnd(.8, 1.25), repos: true });
+      for (let i = 0; i < NP; i++) P.push({ x: rnd(-W / 2 + .18, W / 2 - .18), y: PH + H * rnd(.55, .88), z: rnd(-D / 2 + .18, D / 2 - .18), vx: 0, vy: 0, vz: 0, rx: rnd(0, 6), ry: rnd(0, 6), rz: rnd(0, 6), wx: 0, wy: 0, wz: 0, s: rnd(.85, 1.2), repos: true,
+        q: new THREE.Quaternion(), q0: new THREE.Quaternion(), q1: new THREE.Quaternion(), pose: 1, x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0 });
+      for (const p of P) p.q.setFromEuler(eul.set(p.rx, p.ry, p.rz, 'XYZ'));
     }
     function eclat() {
-      for (const p of P) { const a = Math.random() * 7, v = rnd(.9, 2.7); p.vx = Math.cos(a) * v; p.vz = Math.sin(a) * v; p.vy = rnd(3.4, 6.2); p.wx = rnd(-9, 9); p.wy = rnd(-9, 9); p.wz = rnd(-9, 9); p.repos = false; }
+      for (const p of P) { const a = Math.random() * 7, v = rnd(.9, 2.7); p.vx = Math.cos(a) * v; p.vz = Math.sin(a) * v; p.vy = rnd(3.4, 6.2); p.wx = rnd(-6, 6); p.wy = rnd(-6, 6); p.wz = rnd(-6, 6); p.repos = false; p.pose = 1; }
+    }
+    /* une pièce qui s'arrête se cale face à l'entrée de la scène, penchée en arrière et un peu de travers : le « SP » se lit, jamais à l'envers.
+       Elle repose sur son point le plus bas et s'écarte de la caisse ou de la palette plutôt que d'y rester à moitié enfoncée. */
+    function poser(p, appui, surPalette) {
+      p.repos = true; p.pose = 0; p.q0.copy(p.q); p.x0 = p.x1 = p.x; p.y0 = p.y; p.z0 = p.z1 = p.z;
+      p.q1.setFromEuler(eul.set(-rnd(.1, 1.05), rnd(-.7, .7) - lacet, rnd(-.5, .5), 'YXZ'));
+      let bas = 0; for (const a of sp.ame) bas = Math.min(bas, vBas.copy(a).applyQuaternion(p.q1).y);
+      p.y1 = appui + (RS - bas) * p.s;
+      const m = 0.15 * p.s, a = (surPalette ? W / 2 : 1.4) + m, b = (surPalette ? D / 2 : 1.1) + m, dx = a - Math.abs(p.x), dz = b - Math.abs(p.z);
+      if ((surPalette || appui === 0) && dx > 0 && dz > 0) { if (dx < dz) p.x1 = p.x < 0 ? -a : a; else p.z1 = p.z < 0 ? -b : b; }
     }
     function chipsPas(dt) {
       for (const p of P) {
-        if (p.repos) continue;
+        if (p.repos) {
+          if (p.pose < 1) { p.pose = Math.min(1, p.pose + dt / 0.5); const e = 1 - (1 - p.pose) * (1 - p.pose); p.q.copy(p.q0).slerp(p.q1, e); p.x = lerp(p.x0, p.x1, e); p.y = lerp(p.y0, p.y1, e); p.z = lerp(p.z0, p.z1, e); }
+          continue;
+        }
         p.vy -= 9.8 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rx += p.wx * dt; p.ry += p.wy * dt; p.rz += p.wz * dt;
+        p.q.setFromEuler(eul.set(p.rx, p.ry, p.rz, 'XYZ'));
         const dedans = Math.abs(p.x) < W / 2 - 0.05 && Math.abs(p.z) < D / 2 - 0.05, palette = Math.abs(p.x) < 1.4 && Math.abs(p.z) < 1.1;
-        const fond = dedans ? PH + H * 0.62 : palette ? PH + 0.03 : 0.03;
-        if (p.y < fond) { p.y = fond; if (Math.abs(p.vy) > 0.9) { p.vy = -p.vy * 0.33; p.vx *= .55; p.vz *= .55; p.wx *= .5; p.wy *= .5; p.wz *= .5; } else p.repos = true; }
+        const appui = dedans ? PH + H * 0.62 - 0.03 : palette ? PH : 0, fond = appui + 0.07 * p.s;
+        if (p.vy < 0 && p.y < fond) { p.y = fond; if (p.vy < -0.9) { p.vy = -p.vy * 0.33; p.vx *= .55; p.vz *= .55; p.wx *= .5; p.wy *= .5; p.wz *= .5; } else poser(p, appui, palette && !dedans); }
       }
     }
     function chipsDessin() {
-      for (let i = 0; i < NP; i++) { const p = P[i]; mannequin.position.set(p.x, p.y, p.z); mannequin.rotation.set(p.rx, p.ry, p.rz); mannequin.scale.setScalar(p.s); mannequin.updateMatrix(); chips.setMatrixAt(i, mannequin.matrix); }
+      for (let i = 0; i < NP; i++) { const p = P[i]; mannequin.position.set(p.x, p.y, p.z); mannequin.quaternion.copy(p.q); mannequin.scale.setScalar(p.s); mannequin.updateMatrix(); chips.setMatrixAt(i, mannequin.matrix); }
       chips.instanceMatrix.needsUpdate = true;
     }
 
