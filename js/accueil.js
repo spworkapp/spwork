@@ -92,7 +92,7 @@
     const tiles = h('div', { class: 'tiles' },
       actives.map(a => h('button', { class: 'tile on', type: 'button', onclick: () => SP.go(a.id) },
         h('span', { class: 'ticon' }, SP.icon(a.icone)), h('b', { text: a.nom }), h('span', { class: 'tdesc', text: a.desc }),
-        a.id === 'livraison' ? info.pill() : h('span', { class: 'pill ok', text: 'En service' }))));
+        a.id === 'livraison' ? info.pill() : info.autres[a.id] ? info.autres[a.id].pill() : h('span', { class: 'pill ok', text: 'En service' }))));
     const soon = h('div', { class: 'tiles' },
       aVenir.map(a => h('button', { class: 'tile soon', type: 'button', onclick: () => fiche(a) },
         h('span', { class: 'ticon' }, SP.icon(a.icone)), h('b', { text: a.nom }), h('span', { class: 'tdesc', text: a.desc }), h('span', { class: 'pill neutral', text: 'À construire' }))));
@@ -111,12 +111,20 @@
     const actives = SP.apps.filter(a => a.id !== 'accueil' && a.mount);
     const aVenir = A_VENIR.filter(a => !actives.some(x => x.id === a.id));
 
-    // état du jour des BL, partagé entre la vue 3D et les tuiles
-    const info = {
-      texte: 'En service', classe: 'neutral', pills: new Set(),
+    // état du jour des BL, partagé entre la vue 3D et les tuiles ; même principe pour les actions à traiter de Commercial
+    const pastille = (texte, classe) => ({
+      texte, classe, pills: new Set(),
       pill() { const p = h('span', { class: 'pill num ' + this.classe, text: this.texte }); this.pills.add(p); return p; },
-      maj(texte, classe) { this.texte = texte; this.classe = classe; this.pills.forEach(p => { p.className = 'pill num ' + classe; p.textContent = texte; }); }
-    };
+      maj(t, c) { this.texte = t; this.classe = c; this.pills.forEach(p => { p.className = 'pill num ' + c; p.textContent = t; }); }
+    });
+    const info = pastille('En service', 'neutral');
+    info.autres = { commercial: pastille('En service', 'ok') };
+    info.vider = () => { info.pills.clear(); info.autres.commercial.pills.clear(); };
+    const offCom = SP.store.watch({ coll: 'affaires', where: ['etat', '==', 'ouverte'] }, m => {
+      if (!m) return;
+      const auj = SP.today(), n = [...m.values()].filter(a => !a.prochaine || !a.prochaine.date || a.prochaine.date <= auj).length;
+      info.autres.commercial.maj(n ? n + (n > 1 ? ' actions à traiter' : ' action à traiter') : m.size ? m.size + (m.size > 1 ? ' affaires en cours' : ' affaire en cours') : 'En service', n ? 'warn' : 'ok');
+    });
     const offBL = SP.store.watch({ coll: 'bls', where: ['date', '==', SP.today()] }, m => {
       if (!m) return;
       const tot = m.size, reste = [...m.values()].filter(b => b.statut !== 'livre').length;
@@ -127,11 +135,11 @@
     let detruire = null, fini = false;
     function afficherTuiles(proposer3D) {
       if (detruire) { detruire(); detruire = null; }
-      info.pills.clear();
+      info.vider();
       main.replaceChildren(vueTuiles(actives, aVenir, info, proposer3D ? () => { setVue('3d'); afficher3D(); } : null));
     }
     function afficher3D() {
-      info.pills.clear();
+      info.vider();
       const scene = h('div', { class: 'home3d' });
       main.replaceChildren(scene);
       const fichiers = chargerModeles(), attente = new Promise(ok => setTimeout(() => ok({}), 6000));
@@ -148,7 +156,7 @@
     else if (vueListe()) afficherTuiles(true);
     else afficher3D();
 
-    return () => { fini = true; if (detruire) detruire(); if (offBL) offBL(); };
+    return () => { fini = true; if (detruire) detruire(); if (offBL) offBL(); if (offCom) offCom(); };
   }
 
   /* =====================================================================
@@ -655,6 +663,20 @@
       for (const rx of [-0.16, 0.16]) ajout(g, ag, new THREE.MeshStandardMaterial({ color: 0xD3DADF, metalness: 1, roughness: .2 }), rx, 0.66, 0);
       return g;
     }
+    /* l'app Commercial : une mallette aux couleurs de la marque, gris anthracite sanglé de rouge */
+    function mallette() {
+      const g = new THREE.Group();
+      const coque = new THREE.MeshPhysicalMaterial({ color: 0x3A3F45, metalness: .15, roughness: .5, clearcoat: .5, clearcoatRoughness: .35 });
+      const sangle = new THREE.MeshPhysicalMaterial({ color: ACCENT, metalness: .1, roughness: .38, clearcoat: .9, clearcoatRoughness: .12 });
+      const acier = new THREE.MeshStandardMaterial({ color: 0xD3DADF, metalness: 1, roughness: .2 }), sombre2 = Mat(0x1B2026, .55, .2);
+      ajout(g, RB(0.78, 0.52, 0.22, 0.06, 4), coque, 0, 0.3, 0);
+      for (const x of [-0.21, 0.21]) ajout(g, RB(0.075, 0.534, 0.234, 0.012, 2), sangle, x, 0.3, 0);
+      ajout(g, new THREE.BoxGeometry(0.784, 0.012, 0.224), sombre2, 0, 0.41, 0); // la ligne d'ouverture
+      for (const x of [-0.21, 0.21]) ajout(g, RB(0.1, 0.075, 0.03, 0.01, 2), acier, x, 0.41, 0.118); // les deux fermoirs
+      ajout(g, new THREE.TorusGeometry(0.115, 0.022, 10, 28, Math.PI), sombre2, 0, 0.555, 0); // la poignée
+      for (const x of [-0.115, 0.115]) ajout(g, new THREE.CylinderGeometry(0.03, 0.03, 0.02, 16), acier, x, 0.562, 0);
+      return g;
+    }
     function equipe() {
       const g = new THREE.Group();
       const perso = (x, hh, c) => { ajout(g, new THREE.CylinderGeometry(0.07, 0.1, hh, 22), Mat(c, .7), x, hh / 2, 0); ajout(g, new THREE.SphereGeometry(0.075, 20, 16), Mat(c, .6), x, hh + 0.09, 0); };
@@ -694,7 +716,8 @@
       livraison: modeles.camion ? camionGLB : camion,
       'ma-tournee': modeles.epingle && modeles.epingle.getObjectByName('epingle') ? tourneeGLB : tournee,
       planning: modeles.calendrier ? () => ombreTout(modeles.calendrier) : calendrier,
-      rh: equipe
+      rh: equipe,
+      commercial: mallette
     };
 
     /* --- les apps dans la scène --- */
@@ -703,7 +726,7 @@
     actives.forEach((a, i) => {
       const g = MAQUETTES[a.id] ? MAQUETTES[a.id]() : caisseApp(a.icone, 0.5, true);
       g.visible = false; scene.add(g);
-      const pill = a.id === 'livraison' ? info.pill() : h('span', { class: 'pill ok', text: 'En service' });
+      const pill = a.id === 'livraison' ? info.pill() : info.autres[a.id] ? info.autres[a.id].pill() : h('span', { class: 'pill ok', text: 'En service' });
       const lb = btn('actif', [h('b', { text: a.nom }), pill], () => ouvrir(mods.find(m => m.app === a)));
       mods.push({ app: a, actif: true, g, lb, rang: i, f: 0, vu: 0 });
     });

@@ -354,7 +354,7 @@
   }
   function drawClients() {
     const P = S.pane, f = SP.norm(S.filtre);
-    const all = [...S.clients].sort((a, b) => String(a[1].nom).localeCompare(String(b[1].nom), 'fr'));
+    const all = [...S.clients].filter(e => e[1].type !== 'prospect').sort((a, b) => String(a[1].nom).localeCompare(String(b[1].nom), 'fr'));
     const nbPts = all.reduce((n, e) => n + (e[1].points || []).length, 0);
     P.compte.textContent = all.length + ' client' + (all.length > 1 ? 's' : '') + ' · ' + nbPts + ' point' + (nbPts > 1 ? 's' : '') + ' de livraison';
     const rows = all.filter(e => !f || SP.norm([e[1].nom, e[1].code].concat((e[1].points || []).map(p => p.ville + ' ' + p.cp)).join(' ')).indexOf(f) >= 0);
@@ -624,7 +624,7 @@
       complet.disabled = true; const avant = complet.lastChild.textContent; complet.lastChild.textContent = 'Préparation…';
       try {
         const out = { application: 'SP WORK', version: 1, date: new Date().toISOString(), tables: {} }; let n = 0;
-        for (const c of ['clients', 'bls', 'tournees', 'reglages', 'preuves', 'fabrications']) { const m = await store.query(c); out.tables[c] = [...m].map(e => ({ id: e[0], data: e[1] })); n += m.size; }
+        for (const c of ['clients', 'bls', 'tournees', 'reglages', 'preuves', 'fabrications', 'affaires']) { const m = await store.query(c); out.tables[c] = [...m].map(e => ({ id: e[0], data: e[1] })); n += m.size; }
         out.tables.profils = [...SP.auth.profils.values()];
         telechargerFichier('spwork-sauvegarde-' + SP.today() + '.json', JSON.stringify(out), 'application/json');
         prefs.set('sauvegarde', out.date); maj();

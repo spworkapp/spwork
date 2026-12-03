@@ -52,7 +52,12 @@
     ext: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
     clipboard: 'M8 5h8v3H8zM8 6H5v15h14V6h-3M9 12h6M9 16h6',
     sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M4.900 19.100l1.800-1.800M17.300 6.700l1.800-1.800',
-    moon: 'M20 14.500A8 8 0 019.500 4a8 8 0 1010.500 10.500z'
+    moon: 'M20 14.500A8 8 0 019.500 4a8 8 0 1010.500 10.500z',
+    phone: 'M6 3h3l2 5-2 1.500a12 12 0 005.500 5.500L16 13l5 2v3a3 3 0 01-3 3C10 21 3 14 3 6a3 3 0 013-3z',
+    mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
+    clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2',
+    flag: 'M5 21V4M5 4h12l-2.500 4 2.500 4H5',
+    kanban: 'M4 4h4v14H4zM10 4h4v9h-4zM16 4h4v11h-4z'
   };
   SP.icon = function (name) {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -237,7 +242,7 @@
   const cfg = window.SP_CONFIG || {};
   const sb = SP.sb = (cfg.url && cfg.cle && window.supabase) ? window.supabase.createClient(cfg.url, cfg.cle) : null;
   const store = SP.store = { mode: sb ? 'partage' : 'local' };
-  const COLS = { clients: ['demo'], bls: ['date', 'statut', 'site', 'chauffeur', 'demo'], tournees: ['date', 'site', 'chauffeur'], reglages: [], preuves: ['bl', 'date'], fabrications: ['date', 'site', 'statut'] };
+  const COLS = { clients: ['demo'], bls: ['date', 'statut', 'site', 'chauffeur', 'demo'], tournees: ['date', 'site', 'chauffeur'], reglages: [], preuves: ['bl', 'date'], fabrications: ['date', 'site', 'statut'], affaires: ['etat', 'date'] };
   const mem = {}, memSubs = new Set(), live = new Set(), touchT = {};
   let chanN = 0;
 
