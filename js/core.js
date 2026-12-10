@@ -57,7 +57,8 @@
     mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
     clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2',
     flag: 'M5 21V4M5 4h12l-2.500 4 2.500 4H5',
-    kanban: 'M4 4h4v14H4zM10 4h4v9h-4zM16 4h4v11h-4z'
+    kanban: 'M4 4h4v14H4zM10 4h4v9h-4zM16 4h4v11h-4z',
+    container: 'M3 7h18v11H3zM7.500 10v5M12 10v5M16.500 10v5'
   };
   SP.icon = function (name) {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
