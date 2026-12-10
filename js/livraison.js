@@ -502,7 +502,7 @@
     const P = S.pane, out = [];
     const ch = etatChargement(); if (ch) out.push(ch);
     const gardeSite = S.site, gardeCh = S.chauffeur; let total = 0, faits = 0;
-    const blocs = [];
+    const blocs = []; let prochain = false; // le premier arrêt non traité de la liste est mis en avant : « Prochain arrêt »
     /* les livraisons attribuées à ce chauffeur, puis celles du jour sans chauffeur attribué (visibles par tous) */
     const autres = [...new Set([...S.blsJour.values()].map(b => b.chauffeur || ''))].filter(c => c && c !== gardeCh).sort((a, b) => SP.auth.nom(a).localeCompare(SP.auth.nom(b), 'fr'));
     [gardeCh, ''].concat(autres).filter((c, i, t) => t.indexOf(c) === i).forEach(ch => {
@@ -511,31 +511,31 @@
         if (!tous.length) return;
         total += tous.length; faits += tous.filter(s => s.fait).length;
         blocs.push(h('div', { class: 'daysep', text: (ch === gardeCh && ch ? 'Mes livraisons' : ch ? 'Prévu pour ' + (SP.auth.nom(ch) || 'un autre chauffeur') : 'Livraisons du jour') + ' · départ ' + SITES[site].nom + ' · ' + tous.length + ' arrêt' + (tous.length > 1 ? 's' : '') }));
-        tous.forEach((s, i) => blocs.push(carteChauffeur(s, i < T.stops.length ? i + 1 : null)));
+        tous.forEach((s, i) => { const p = !prochain && !s.fait && S.date === SP.today(); if (p) prochain = true; blocs.push(carteChauffeur(s, i < T.stops.length ? i + 1 : null, p)); });
         const liens = liensMaps(T);
         liens.forEach((u, i) => blocs.push(h('a', { class: 'btn', href: u, target: '_blank', rel: 'noopener' }, SP.icon('ext'), liens.length > 1 ? 'Itinéraire complet, tronçon ' + (i + 1) + '/' + liens.length : 'Itinéraire complet dans Google Maps')));
       });
     });
     S.chauffeur = gardeCh;
     S.site = gardeSite;
-    if (total) out.push(h('div', { class: 'stats', style: 'grid-template-columns:1fr 1fr' },
-      h('div', null, h('b', { text: faits + ' / ' + total }), h('span', { text: 'Arrêts traités' })),
-      h('div', null, h('b', { text: String(total - faits) }), h('span', { text: 'Restant à livrer' }))));
+    /* avancement de la tournée : « 1 / 9 » en grand, et un segment par arrêt (vert une fois traité, rouge pour le prochain) */
+    if (total) out.push(h('div', { class: 'ck-avance' },
+      h('div', { class: 'ck-n num' }, h('b', { text: String(faits) }), h('span', { text: '/ ' + total })),
+      h('div', { class: 'ck-d' },
+        h('span', { text: (faits > 1 ? faits + ' arrêts traités' : faits + ' arrêt traité') + ', ' + (total - faits ? (total - faits) + ' à faire' : 'tournée terminée') }),
+        total <= 40 ? h('div', { class: 'sw-avance', 'aria-hidden': 'true' }, Array.from({ length: total }, (x, i) => h('i', { class: i < faits ? 'fait' : null }))) : null)));
     else if (!ch) out.push(h('div', { class: 'card empty', text: 'Aucune livraison prévue ce jour-là.' }));
-    /* avancement de la tournée : un segment par arrêt, allumé une fois traité (la barre d'étapes du film) */
-    if (total && total <= 40) out.push(h('div', { class: 'sw-avance', role: 'img', 'aria-label': faits + ' arrêt(s) traité(s) sur ' + total },
-      Array.from({ length: total }, (x, i) => h('i', { class: i < faits ? 'fait' : null }))));
     P.liste.replaceChildren(...out, ...blocs);
   }
-  function carteChauffeur(s, n) {
+  function carteChauffeur(s, n, prochain) {
     const l = s.lieu;
     const dest = (l.geo === 'manuel' && hasPos(l)) || !l.ville ? (hasPos(l) ? l.lat + ',' + l.lon : '') : adr(l);
     const colis = s.bls.reduce((k, b) => k + (Number(b.colis) || 0), 0), poids = s.bls.reduce((k, b) => k + (Number(b.poids) || 0), 0);
     const l0 = (s.bls[0].livraison) || {};
-    return h('div', { class: 'stop' + (s.fait ? ' done' : ''), style: 'grid-template-columns:auto minmax(0,1fr)' },
+    return h('div', { class: 'stop' + (s.fait ? ' done' : '') + (prochain ? ' prochain' : ''), style: 'grid-template-columns:auto minmax(0,1fr)' },
       h('div', { class: 'stop-n', text: n ? String(n) : '?' }),
       h('div', { class: 'stack', style: 'gap:8px' },
-        h('div', null, h('h3', { text: l.client, style: 'font-size:1.1rem' }),
+        h('div', null, prochain ? h('div', { class: 'ck-cap', text: 'Prochain arrêt' + (n ? ' · n° ' + n : '') }) : null, h('h3', { text: l.client, style: 'font-size:1.1rem' }),
           h('div', { class: 'adr', text: [l.libelle, adr(l)].filter(Boolean).join(' · ') || 'Adresse à demander au bureau' }),
           l.horaires ? h('div', { class: 'adr', text: l.horaires }) : null,
           (l.contact || l.tel) ? h('div', { class: 'adr' }, [l.contact, ''].filter(Boolean).join(' · '), l.contact && l.tel ? ' · ' : '', l.tel ? h('a', { href: 'tel:' + String(l.tel).replace(/[^\d+]/g, ''), text: l.tel }) : null) : null),
@@ -547,7 +547,7 @@
         s.bls.filter(b => b.note).map(b => h('div', { class: 'notice info', text: 'BL ' + b.numero + ' : ' + b.note })),
         s.fait ? h('div', { class: 'small muted', text: [frHeure(l0.at), l0.signataire ? 'réceptionné par ' + l0.signataire : '', l0.reserves ? 'réserves : ' + l0.reserves : '', l0.commentaire || '', etatEmail(l0)].filter(Boolean).join(' · ') }) : null,
         h('div', { class: 'row' },
-          dest ? h('a', { class: 'btn', href: 'https://www.google.com/maps/dir/?' + new URLSearchParams({ api: '1', destination: dest, travelmode: 'driving' }).toString(), target: '_blank', rel: 'noopener' }, SP.icon('pin'), 'GPS') : null,
+          dest ? h('a', { class: 'btn', href: 'https://www.google.com/maps/dir/?' + new URLSearchParams({ api: '1', destination: dest, travelmode: 'driving' }).toString(), target: '_blank', rel: 'noopener' }, SP.icon('pin'), prochain ? 'Y aller' : 'GPS') : null,
           s.fait ? h('button', { class: 'btn', type: 'button', onclick: () => feuilleLivraison(s) }, SP.icon('edit'), 'Corriger')
             : [h('button', { class: 'btn primary grow', type: 'button', onclick: () => feuilleLivraison(s) }, SP.icon('check'), 'Livrer'),
               h('button', { class: 'btn danger', type: 'button', onclick: () => feuilleProbleme(s) }, 'Problème')])));

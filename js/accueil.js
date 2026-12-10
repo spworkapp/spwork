@@ -45,7 +45,7 @@
 
   /* ---------- préférences d'affichage ---------- */
   const VUE_CLE = 'sp-accueil-vue';
-  function vueListe() { try { return localStorage.getItem(VUE_CLE) === 'liste'; } catch (e) { return false; } }
+  function vueScene() { try { return localStorage.getItem(VUE_CLE) === 'scene'; } catch (e) { return false; } } // la scène 3D n'est plus l'accueil par défaut : on y va par son bouton
   function setVue(v) { try { localStorage.setItem(VUE_CLE, v); } catch (e) { /* rien */ } }
   function webglOK() {
     try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl'))); }
@@ -87,22 +87,175 @@
   let titreVu = false;
   const titreAccueil = () => { const t = SP.titre ? SP.titre('h1', !titreVu) : h('h1', { text: 'SP WORK' }); titreVu = true; return t; };
 
-  /* ---------- vue en tuiles (l'ancienne présentation, gardée en repli) ---------- */
-  function vueTuiles(actives, aVenir, info, basculer) {
-    const tiles = h('div', { class: 'tiles' },
-      actives.map(a => h('button', { class: 'tile on', type: 'button', onclick: () => SP.go(a.id) },
-        h('span', { class: 'ticon' }, SP.icon(a.icone)), h('b', { text: a.nom }), h('span', { class: 'tdesc', text: a.desc }),
-        a.id === 'livraison' ? info.pill() : info.autres[a.id] ? info.autres[a.id].pill() : h('span', { class: 'pill ok', text: 'En service' }))));
-    const soon = h('div', { class: 'tiles' },
-      aVenir.map(a => h('button', { class: 'tile soon', type: 'button', onclick: () => fiche(a) },
-        h('span', { class: 'ticon' }, SP.icon(a.icone)), h('b', { text: a.nom }), h('span', { class: 'tdesc', text: a.desc }), h('span', { class: 'pill neutral', text: 'À construire' }))));
-    return h('div', { class: 'home' },
-      h('div', { class: 'home-head' },
-        h('div', null, h('p', { class: 'sw-etiquette', text: '// Notre application interne' }), titreAccueil(),
-          h('div', { class: 'muted', text: 'Les outils du quotidien de SP Emballage · ' + SP.frDate(SP.today()) })),
-        basculer ? h('button', { class: 'btn sm', type: 'button', onclick: basculer }, 'Vue 3D') : null),
-      h('h2', { text: 'Apps en service' }), tiles,
-      h('h2', { text: 'Prochaines apps' }), soon);
+
+  /* ---------- le panneau « Aujourd'hui » : à droite de la scène sur grand écran, un chiffre par app en service ----------
+     Les chiffres ne sont demandés au serveur que si le panneau est affiché (écran d'au moins 1080 px de large). */
+  const semaine = iso => { // numéro de semaine ISO
+    const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - (d.getDay() + 6) % 7 + 3);
+    const p = new Date(d.getFullYear(), 0, 4, 12);
+    return 1 + Math.round(((d - p) / 864e5 - 3 + (p.getDay() + 6) % 7) / 7);
+  };
+  const kEuro = n => { n = Number(n) || 0; return Math.abs(n) >= 10000 ? SP.fmt(n / 1000, Math.abs(n) >= 100000 ? 0 : 1) + ' k€' : SP.fmt(Math.round(n)) + ' €'; };
+  const pluriel = (n, un, plusieurs) => n + ' ' + (n > 1 ? plusieurs : un);
+  /* un chiffre qui change monte ou descend vers sa nouvelle valeur en une demi-seconde, sans rebond */
+  const calme = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function compter(el, n) {
+    const de = Number(el.dataset.n) || 0; el.dataset.n = String(n);
+    cancelAnimationFrame(el._raf || 0);
+    if (calme() || de === n || !el.isConnected) { el.textContent = String(n); return; }
+    const t0 = performance.now(), duree = 520;
+    const pas = t => { const k = Math.min(1, (t - t0) / duree), e = 1 - Math.pow(1 - k, 3); el.textContent = String(Math.round(de + (n - de) * e)); if (k < 1) el._raf = requestAnimationFrame(pas); };
+    el._raf = requestAnimationFrame(pas);
+  }
+
+  /* ---------- l'accueil en verre : des panneaux translucides posés sur un fond de lumière lente ----------
+     Aucun objet animé : le mouvement se limite à l'entrée des panneaux, à une légère inclinaison qui suit la souris
+     et au reflet qui glisse sous le pointeur. Tout est en CSS (sp-cockpit.css), donc léger sur téléphone. */
+  /* ---------- la caisse en vitrine : l'objet de la maison, présenté comme une photo de produit ----------
+     Une seule caisse sur sa palette, éclairée comme en studio, qui tourne très lentement. Pas de chute, pas de rebond,
+     pas d'objets qui volent : seulement une rotation lente et un léger regard vers la souris. */
+  function vitrine(boite) {
+    let fini = false, libere = null;
+    const canvas = h('canvas'); boite.appendChild(canvas);
+    chargerThree().then(chargerModeles).then(lireModeles).then(m => {
+      if (fini || !m.caisse) return;
+      const THREE = window.THREE, immobile = calme();
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92;
+      const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, 0.1, 100);
+      let envTex = null;
+      if (THREE.RoomEnvironment) { const pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(new THREE.RoomEnvironment(), 0.04).texture; pm.dispose(); scene.environment = envTex; }
+      scene.add(new THREE.HemisphereLight(0xFFFFFF, 0x15171A, envTex ? 0.25 : 0.7));
+      const cle = new THREE.DirectionalLight(0xFFF3E2, 1.05); cle.position.set(4, 7, 5); scene.add(cle);
+      const lisere = new THREE.PointLight(0xE03A14, 2.2, 16); lisere.position.set(-4, 1.2, -3.5); scene.add(lisere); // un filet de lumière rouge sur l'arête arrière
+      const froid = new THREE.PointLight(0xBFD0DE, 0.7, 16); froid.position.set(4.5, 0.5, -3); scene.add(froid);
+
+      const objet = new THREE.Group(), pivot = new THREE.Group();
+      if (m.palette) { objet.add(m.palette); m.caisse.position.y = 0.16; }
+      objet.add(m.caisse);
+      objet.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => { if (mt.isMeshStandardMaterial) mt.envMapIntensity = 0.55; }); });
+      const cadre = new THREE.Box3().setFromObject(objet), centre = cadre.getCenter(new THREE.Vector3()), taille = cadre.getSize(new THREE.Vector3());
+      objet.position.set(-centre.x, -cadre.min.y, -centre.z); pivot.add(objet); scene.add(pivot);
+      /* l'ombre de contact : un simple dégradé posé au sol */
+      const oc = document.createElement('canvas'); oc.width = oc.height = 128;
+      const ox = oc.getContext('2d'), og = ox.createRadialGradient(64, 64, 8, 64, 64, 64);
+      og.addColorStop(0, 'rgba(0,0,0,.55)'); og.addColorStop(1, 'rgba(0,0,0,0)'); ox.fillStyle = og; ox.fillRect(0, 0, 128, 128);
+      const tOmbre = new THREE.CanvasTexture(oc);
+      const ombre = new THREE.Mesh(new THREE.PlaneGeometry(taille.x * 2.1, taille.z * 2.4), new THREE.MeshBasicMaterial({ map: tOmbre, transparent: true, depthWrite: false, opacity: document.documentElement.dataset.theme === 'light' ? 0.4 : 1 }));
+      ombre.rotation.x = -Math.PI / 2; ombre.position.y = 0.005; scene.add(ombre);
+
+      const rayon = taille.length() / 2, vise = new THREE.Vector3(0, taille.y * 0.46, 0);
+      camera.position.set(0, taille.y * 0.46 + rayon * 1.05, rayon * 4.6); camera.lookAt(vise);
+      const cadrer = () => { const w = boite.clientWidth || 1, hh = boite.clientHeight || 1; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (immobile) renderer.render(scene, camera); };
+      const ro = new ResizeObserver(cadrer); ro.observe(boite);
+
+      let raf = 0, angle = -0.62, regard = 0, t0 = performance.now(), dernier = t0;
+      pivot.rotation.y = angle;
+      function image(now) {
+        raf = requestAnimationFrame(image);
+        const dt = Math.min((now - dernier) / 1000, 0.05); dernier = now;
+        angle += dt * 0.11;                                   // un tour en une minute environ
+        regard += ((Number(boite.dataset.px) || 0) * 0.28 - regard) * 0.04;
+        pivot.rotation.y = angle + regard;
+        const k = Math.min(1, (now - t0) / 1400), e = 1 - Math.pow(1 - k, 3); // entrée : la caisse s'approche doucement, sans rebond
+        pivot.scale.setScalar(0.94 + 0.06 * e);
+        renderer.render(scene, camera);
+      }
+      cadrer();
+      if (immobile) renderer.render(scene, camera); else raf = requestAnimationFrame(image);
+      boite.classList.add('on');
+      libere = () => {
+        cancelAnimationFrame(raf); ro.disconnect();
+        scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => { if (mt.map) mt.map.dispose(); mt.dispose(); }); });
+        if (envTex) envTex.dispose(); tOmbre.dispose(); renderer.dispose();
+        try { renderer.forceContextLoss(); } catch (e) { /* rien */ }
+      };
+      if (fini) libere();
+    }).catch(() => { /* pas de 3D : l'accueil reste complet sans la caisse */ });
+    return () => { fini = true; if (libere) libere(); };
+  }
+
+  function vueVerre(panneau) {
+    const pont = h('div', { class: 'vr-pont' }, panneau);
+    /* la caisse en vitrine, sous le titre : seulement sur grand écran et si l'appareil sait afficher de la 3D */
+    const grand = matchMedia('(min-width:1000px)').matches && webglOK();
+    const boite = grand ? h('div', { class: 'vr-vitrine', 'aria-hidden': 'true' }) : null;
+    const vit = boite ? vitrine(boite) : null;
+    const el = h('div', { class: 'vr' },
+      h('div', { class: 'vr-fond', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+      h('div', { class: 'vr-corps' },
+        h('header', { class: 'vr-tete' },
+          h('p', { class: 'sw-etiquette', text: 'Notre application interne' }), titreAccueil(),
+          h('p', { class: 'vr-accroche', text: 'Les outils du quotidien de SP Emballage.' }),
+          h('p', { class: 'vr-date', text: SP.frDate(SP.today()) + ' · Genas · Saint-Priest' }),
+          boite),
+        pont));
+    if (!calme()) {
+      el.addEventListener('pointermove', e => {
+        if (e.pointerType !== 'mouse') return;
+        const r = el.getBoundingClientRect();
+        const px = ((e.clientX - r.left) / r.width * 2 - 1).toFixed(3);
+        pont.style.setProperty('--px', px); if (boite) boite.dataset.px = px;
+        pont.style.setProperty('--py', ((e.clientY - r.top) / r.height * 2 - 1).toFixed(3));
+        const c = e.target.closest && e.target.closest('.ck-carte');
+        if (c) { const k = c.getBoundingClientRect(); c.style.setProperty('--mx', (e.clientX - k.left) + 'px'); c.style.setProperty('--my', (e.clientY - k.top) + 'px'); }
+      });
+      el.addEventListener('pointerleave', () => { pont.style.setProperty('--px', '0'); pont.style.setProperty('--py', '0'); });
+    }
+    return { el, fermer: () => { if (vit) vit(); } };
+  }
+
+  function panneauJour(actives, aVenir, plein) { // plein : le panneau est l'accueil lui-même (vue en verre), affiché à toutes les largeurs
+    const cartes = {}, offs = [], auj = SP.today();
+    const liste = actives.map(a => {
+      const sous = h('span', { class: 'ck-sous', text: a.desc || '' }), barre = h('span', { class: 'sw-avance', 'aria-hidden': 'true', style: 'display:none' });
+      const nb = h('b', { class: 'num' }), unite = h('span'), val = h('span', { class: 'ck-val', style: 'display:none' }, nb, unite);
+      cartes[a.id] = { sous, barre, nb, unite, val };
+      return h('button', { class: 'ck-carte', type: 'button', onclick: () => SP.go(a.id) },
+        h('span', { class: 'ck-ico', 'aria-hidden': 'true' }, SP.icon(a.icone || 'box')),
+        h('span', { class: 'ck-txt' }, h('span', { class: 'ck-nom', text: a.nom }), sous, barre), val);
+    });
+    const poser = (id, n, unite, sous, classe) => {
+      const c = cartes[id]; if (!c) return;
+      compter(c.nb, n); c.unite.textContent = unite; c.val.className = 'ck-val' + (classe ? ' ' + classe : ''); c.val.style.display = ''; c.sous.textContent = sous;
+    };
+    function brancher() {
+      offs.push(SP.store.watch({ coll: 'bls', where: ['date', '==', auj] }, m => {
+        if (!m) return;
+        const l = [...m.values()], tot = l.length, livres = l.filter(b => b.statut === 'livre').length, echecs = l.filter(b => b.statut === 'echec').length, reste = tot - livres;
+        poser('livraison', tot, 'BL aujourd\'hui', !tot ? 'Aucune livraison prévue aujourd\'hui' : pluriel(livres, 'livré', 'livrés') + ' · ' + reste + ' restant à livrer');
+        const c = cartes.livraison;
+        if (c) { c.barre.style.display = tot && tot <= 40 ? '' : 'none'; c.barre.replaceChildren(...Array.from({ length: tot <= 40 ? tot : 0 }, (x, i) => h('i', { class: i < livres ? 'fait' : null }))); }
+        poser('ma-tournee', reste, 'à livrer', echecs ? pluriel(echecs, 'problème signalé par un chauffeur', 'problèmes signalés par les chauffeurs') : tot && !reste ? 'Toutes les livraisons du jour sont faites' : 'L\'écran des chauffeurs : arrêts, signature, réserves',
+          echecs ? 'alerte' : reste ? 'warn' : '');
+      }));
+      if (cartes.planning) {
+        const fabs = { 'a-lancer': null, 'en-cours': null };
+        const maj = () => {
+          if (fabs['a-lancer'] == null || fabs['en-cours'] == null) return;
+          poser('planning', fabs['a-lancer'], 'à lancer', 'Semaine ' + semaine(auj) + ' · ' + (fabs['en-cours'] ? pluriel(fabs['en-cours'], 'fabrication en cours', 'fabrications en cours') : 'aucune fabrication en cours'), fabs['a-lancer'] ? 'warn' : '');
+        };
+        Object.keys(fabs).forEach(s => offs.push(SP.store.watch({ coll: 'fabrications', where: ['statut', '==', s] }, m => { if (m) { fabs[s] = m.size; maj(); } })));
+      }
+      if (cartes.commercial) offs.push(SP.store.watch({ coll: 'affaires', where: ['etat', '==', 'ouverte'] }, m => {
+        if (!m) return;
+        const l = [...m.values()], n = l.filter(a => !a.prochaine || !a.prochaine.date || a.prochaine.date <= auj).length;
+        poser('commercial', n, n > 1 ? 'actions à traiter' : 'action à traiter',
+          l.length ? pluriel(l.length, 'affaire en cours', 'affaires en cours') + ' · ' + kEuro(l.reduce((s, a) => s + (Number(a.montant) || 0), 0)) + ' en jeu' : 'Aucune affaire en cours', n ? 'alerte' : '');
+      }));
+    }
+    const mq = matchMedia('(min-width:1080px)');
+    let branche = false;
+    const voir = () => { if ((plein || mq.matches) && !branche) { branche = true; brancher(); } };
+    if (mq.addEventListener) mq.addEventListener('change', voir); else mq.addListener(voir);
+    voir();
+    const el = h('aside', { class: 'ck-jour' + (plein ? ' vr-jour' : ''), 'aria-label': 'Aujourd\'hui' },
+      h('div', { class: 'ck-jour-t' }, h('h2', { text: 'Aujourd\'hui' }), h('span', { text: pluriel(actives.length, 'appli en service', 'applis en service') })),
+      liste,
+      aVenir.length ? h('div', { class: 'ck-suite' }, h('span', { text: 'À construire' }),
+        h('div', null, aVenir.map(a => h('button', { type: 'button', title: a.desc, onclick: () => fiche(a) }, a.nom)))) : null);
+    return { el, off() { if (mq.removeEventListener) mq.removeEventListener('change', voir); else mq.removeListener(voir); offs.forEach(f => f && f()); offs.length = 0; } };
   }
 
   /* ---------- écran ---------- */
@@ -132,16 +285,19 @@
         tot && !reste ? 'ok' : reste ? 'warn' : 'neutral');
     });
 
-    let detruire = null, fini = false;
-    function afficherTuiles(proposer3D) {
+    let detruire = null, fini = false, jour = null;
+    const fermerJour = () => { if (jour) { jour.off(); jour = null; } };
+    function afficherTuiles(proposer3D) { // l'accueil par défaut : les panneaux en verre
       if (detruire) { detruire(); detruire = null; }
-      info.vider();
-      main.replaceChildren(vueTuiles(actives, aVenir, info, proposer3D ? () => { setVue('3d'); afficher3D(); } : null));
+      fermerJour(); info.vider();
+      jour = panneauJour(actives, aVenir, true);
+      const vue = vueVerre(jour.el); detruire = vue.fermer; main.replaceChildren(vue.el);
     }
     function afficher3D() {
       info.vider();
       const scene = h('div', { class: 'home3d' });
-      main.replaceChildren(scene);
+      fermerJour(); jour = panneauJour(actives, aVenir);
+      main.replaceChildren(h('div', { class: 'ck-accueil' }, scene, jour.el));
       const fichiers = chargerModeles(), attente = new Promise(ok => setTimeout(() => ok({}), 6000));
       chargerThree().then(() => Promise.race([fichiers, attente])).then(lireModeles).then(modeles => {
         if (fini || !scene.isConnected) return;
@@ -152,11 +308,9 @@
         }, modeles);
       }).catch(() => { if (!fini) afficherTuiles(false); });
     }
-    if (!webglOK()) afficherTuiles(false);
-    else if (vueListe()) afficherTuiles(true);
-    else afficher3D();
+    afficherTuiles(false); // l'ancienne scène animée (afficher3D) n'est plus proposée : l'accueil est la vue en verre, avec la caisse en vitrine
 
-    return () => { fini = true; if (detruire) detruire(); if (offBL) offBL(); if (offCom) offCom(); };
+    return () => { fini = true; if (detruire) detruire(); fermerJour(); if (offBL) offBL(); if (offCom) offCom(); };
   }
 
   /* =====================================================================
@@ -190,7 +344,7 @@
     const btnListe = h('button', { class: 'btn sm', type: 'button', onclick: act.liste }, 'Vue liste');
     root.append(canvas, labels, SP.hud ? SP.hud() : '',
       h('div', { class: 'h3-head' },
-        h('div', null, h('p', { class: 'sw-etiquette', text: '// Notre application interne' }), titreAccueil(),
+        h('div', null, h('p', { class: 'sw-etiquette', text: 'Notre application interne' }), titreAccueil(),
           h('div', { class: 'muted small' }, h('span', { class: 'h3-long', text: 'Les outils du quotidien de SP Emballage · ' }), SP.frDate(SP.today()))),
         btnListe),
       h('div', { class: 'h3-hint', text: 'Touchez une app pour l’ouvrir. Glissez pour faire tourner la caisse.' }));
@@ -353,7 +507,7 @@
     soleil.shadow.mapSize.set(petit ? 1024 : 2048, petit ? 1024 : 2048);
     Object.assign(soleil.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 25 });
     soleil.shadow.bias = -0.0006; scene.add(soleil);
-    const contre = new THREE.DirectionalLight(0xA9C4DA, 0.55); contre.position.set(-6, 4, -5); scene.add(contre); // liseré froid sur les arêtes
+    const contre = new THREE.DirectionalLight(0xA9C4DA, 0.55); contre.position.set(-6, 4, -5); scene.add(contre); // lisere froid sur les arêtes
     const appoint = new THREE.DirectionalLight(0xFFE2C4, 0.25); appoint.position.set(-5, 2.5, 7); scene.add(appoint); // débouche les ombres côté caméra
 
     const sol = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: .2 }));

@@ -237,7 +237,8 @@
     el.body.scrollTop = haut;
   }
   const tete = titre => h('div', { class: 'pane-head' }, h('h2', { text: titre }));
-  const stats = cases => h('div', { class: 'stats co-stats' }, cases.map(c => h('div', null, h('b', { text: c[0] }), h('span', { text: c[1] }))));
+  /* une case : [chiffre, libellé, précision facultative, 'alerte' pour le rouge de la marque] */
+  const stats = cases => h('div', { class: 'stats co-stats' }, cases.map(c => h('div', { class: c[3] || null }, h('b', { text: c[0] }), h('span', { text: c[1] }), c[2] ? h('small', { text: c[2] }) : null)));
   const pret = () => S.charge.o && S.charge.h;
   const vide = texte => h('div', { class: 'card empty', text: pret() ? texte : 'Chargement…' });
   function segment(nom, choix, valeur, surChoix) {
@@ -258,8 +259,8 @@
     const tout = liste(), ouv = visibles(tout.filter(a => etatDe(a) === 'ouverte'));
     pane.appendChild(tete('Pipeline'));
     if (!tout.length && pret() && !S.panne) { pane.appendChild(demarrage()); return; }
-    const pond = ouv.reduce((s, a) => s + montant(a) * PROBA[a.etape] / 100, 0), urgent = ouv.filter(a => etatAction(a)[2] <= 2).length;
-    pane.appendChild(stats([[String(ouv.length), ouv.length > 1 ? 'Affaires en cours' : 'Affaire en cours'], [kEuro(somme(ouv)), 'Montant en jeu'], [kEuro(pond), 'Pondéré par étape'], [String(urgent), 'À traiter aujourd\'hui']]));
+    const pond = ouv.reduce((s, a) => s + montant(a) * PROBA[a.etape] / 100, 0), urgent = ouv.filter(a => etatAction(a)[2] <= 2).length, enRetard = ouv.filter(a => etatAction(a)[2] === 1).length;
+    pane.appendChild(stats([[String(ouv.length), ouv.length > 1 ? 'Affaires en cours' : 'Affaire en cours', 'sur ' + ETAPES.length + ' étapes'], [kEuro(somme(ouv)), 'Montant en jeu', 'hors taxes'], [kEuro(pond), 'Pondéré par étape', 'selon les chances de chaque étape'], [String(urgent), 'À traiter aujourd\'hui', enRetard ? 'dont ' + enRetard + ' en retard' : '', urgent ? 'alerte' : '']]));
     const mois = SP.today().slice(0, 7), duMois = e => visibles(tout.filter(a => a.etape === e && String(a.clos || '').slice(0, 7) === mois));
     const fin = h('div', { class: 'co-fin' }, issue('gagnee', duMois('gagnee')), issue('perdue', duMois('perdue')));
     if (S.large) {
@@ -287,8 +288,9 @@
     if (l.length > n) cell.appendChild(h('button', { class: 'pl-add', type: 'button', onclick: () => { S.plus = e.id; dessiner(); } }, 'Afficher les ' + (l.length - n) + ' autres'));
     cell.appendChild(h('button', { class: 'pl-add', type: 'button', 'aria-label': 'Ajouter une affaire à l\'étape ' + e.nom, onclick: () => ficheAffaire(null, { etape: e.id }) }, SP.icon('plus'), 'Ajouter'));
     return h('div', { class: 'co-col' },
-      h('div', { class: 'pl-dh co-dh', title: e.aide + ' · chance de gagner : ' + e.p + ' %' }, h('span', { text: e.nom }), h('span', { class: 'num', text: String(l.length) })),
-      h('div', { class: 'co-tot' }, h('b', { text: l.length ? kEuro(somme(l)) : '–' }), l.length ? h('span', { text: 'pondéré ' + kEuro(somme(l) * e.p / 100) }) : null), cell);
+      h('div', { class: 'pl-dh co-dh', title: e.aide + ' · chance de gagner : ' + e.p + ' %' }, h('span', null, e.nom, h('span', { class: 'num co-n', text: String(l.length) })), h('span', { class: 'num co-p', text: e.p + ' %' })),
+      h('div', { class: 'co-tot' }, h('b', { text: l.length ? kEuro(somme(l)) : '–' }), l.length ? h('span', { text: 'pondéré ' + kEuro(somme(l) * e.p / 100) }) : null),
+      h('div', { class: 'co-jauge', 'aria-hidden': 'true' }, h('i', { style: 'width:' + e.p + '%' })), cell);
   }
   /* une zone où déposer une carte : une colonne du pipeline, ou les cases « Gagnées » et « Perdues » */
   function zone(etape, cls) {

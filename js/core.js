@@ -137,6 +137,8 @@
      (plus lisible en plein soleil). Le bouton de la barre du haut bascule, et le choix est gardé sur l'appareil. */
   /* une ancienne page d'accueil gardée en cache par le navigateur n'a pas encore le lien vers la feuille du thème : on l'ajoute */
   if (!document.querySelector('link[href*="sp-cinema.css"]')) document.head.appendChild(h('link', { rel: 'stylesheet', href: 'sp-cinema.css' }));
+  /* même précaution pour l'habillage « Cockpit » (sp-cockpit.css), qui doit rester la dernière feuille chargée */
+  if (!document.querySelector('link[href*="sp-cockpit.css"]')) document.head.appendChild(h('link', { rel: 'stylesheet', href: 'sp-cockpit.css' }));
   const theme = SP.theme = {
     choisi() { try { const t = localStorage.getItem('spwork.theme'); return t === 'dark' || t === 'light' ? t : ''; } catch (e) { return ''; } },
     actuel() { return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; },
@@ -146,7 +148,7 @@
       t = t === 'light' ? 'light' : 'dark';
       const change = document.documentElement.getAttribute('data-theme') !== t;
       document.documentElement.setAttribute('data-theme', t);
-      const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', t === 'light' ? '#D8370F' : '#0A090B');
+      const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', t === 'light' ? '#4B5157' : '#0B0C0E');
       if (!passager) { try { localStorage.setItem('spwork.theme.dernier', t); } catch (e) { /* sans mémoire locale */ } }
       majLogo();
       if (change) { renderStatus(); window.dispatchEvent(new CustomEvent('sp-theme', { detail: t })); }
@@ -432,7 +434,7 @@
       h('div', { class: 'sw-sol', 'aria-hidden': 'true' }), SP.hud(),
       h('div', { class: 'sw-bloc' },
         marque,
-        h('p', { class: 'sw-etiquette', text: '// Notre application interne' }),
+        h('p', { class: 'sw-etiquette', text: 'Notre application interne' }),
         SP.titre('h1', true),
         h('div', { class: 'sw-filet', 'aria-hidden': 'true' }),
         h('p', { class: 'sw-accroche', text: 'Les outils du quotidien de SP Emballage.' })),
@@ -608,13 +610,28 @@
   }
   /* à chaque changement d'écran : la ligne laser de la barre du haut se retrace et le contenu entre en fondu */
   function passage() { const r = document.getElementById('sp-root'); r.classList.remove('sw-passe'); void r.offsetWidth; r.classList.add('sw-passe'); }
+  /* la barre des applications, à gauche sur grand écran : on passe d'une app à l'autre sans repasser par l'accueil.
+     Absente de l'accueil (les apps y sont déjà toutes), des écrans de connexion et chez les chauffeurs, qui n'ont que leur tournée. */
+  function barreApps(actuelle) {
+    const racine = document.getElementById('sp-root'), main = document.getElementById('sp-main');
+    let rail = document.getElementById('sp-rail');
+    const utile = !!actuelle && actuelle !== 'accueil' && auth.estBureau();
+    racine.classList.toggle('ck-rail', utile);
+    if (!utile) { if (rail) rail.replaceChildren(); return; }
+    if (!rail) { rail = h('nav', { id: 'sp-rail', 'aria-label': 'Applications' }); racine.insertBefore(rail, main); }
+    rail.replaceChildren(
+      h('button', { class: 'ck-maison', type: 'button', title: 'Accueil', 'aria-label': 'Accueil SP WORK', onclick: () => SP.go('accueil') }, 'SP'),
+      ...SP.apps.filter(a => a.id !== 'accueil' && a.mount).map(a =>
+        h('button', { type: 'button', title: a.nom, 'aria-label': a.nom, 'aria-current': a.id === actuelle ? 'page' : null, onclick: () => SP.go(a.id) }, SP.icon(a.icone || 'box'))));
+  }
   function route() {
-    if (sb && !(auth.profil && auth.profil.actif)) return;
+    if (sb &&!(auth.profil && auth.profil.actif)) return;
     let id = (location.hash || '').replace(/^#/, '');
     if (!auth.estBureau()) id = 'ma-tournee';
     const app = SP.apps.find(a => a.id === id && a.mount) || SP.apps.find(a => a.id === 'accueil');
     const main = clear();
     main.setAttribute('data-app', app.id);
+    barreApps(app.id);
     document.getElementById('sp-title').textContent = app.id === 'accueil' ? '' : app.nom;
     passage();
     unmount = app.mount(main) || null;
@@ -625,6 +642,7 @@
     if (sb && !(auth.session && auth.profil && auth.profil.actif)) {
       racine.classList.add('sw-nu'); theme.poser('dark', true); renderStatus(); // plein écran, toujours en nuit : la carte titre du film
       document.getElementById('sp-title').textContent = '';
+      barreApps('');
       if (!auth.session) ecranConnexion(clear()); else ecranAttente(clear());
       return;
     }
