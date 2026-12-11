@@ -69,7 +69,7 @@
 
 /* impression : le plan seul, sur fond blanc */
 @media print{
-  #sp-rail,.chg .lv-bar,.chg-gauche .btn,.chg-gauche .iconbtn,.chg-etape,.chg-onglets,.chg-lien .btn,.chg-vide{display:none !important}
+  #sp-rail,.chg-aide,.chg .lv-bar,.chg-gauche .btn,.chg-gauche .iconbtn,.chg-etape,.chg-onglets,.chg-lien .btn,.chg-vide{display:none !important}
   .chg,.chg .lv-body,.chg .pane{display:block !important;overflow:visible !important;height:auto !important;max-width:none !important;background:#fff !important;color:#000 !important}
   .chg-grille{display:block}
   .chg-bloc,.chg-stats{break-inside:avoid;margin-bottom:10px;background:#fff !important;color:#000 !important;border:1px solid #bbb !important}
@@ -80,4 +80,29 @@
   .chg-no{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .chg-3d{height:320px}
   .chg .input{border:0 !important;background:transparent !important;color:#000 !important;padding:0 4px !important}
+}
+
+/* la vue 3D à l'impression : l'image figée remplace le dessin animé */
+.chg-3d-img{display:none}
+@media print{
+  .chg-3d{height:auto !important;background:#fff !important;border:1px solid #bbb !important}
+  .chg-3d canvas{display:none !important}
+  .chg-3d-img{display:block;width:100%;height:auto;max-height:11cm;object-fit:contain}
+}
+
+/* impression : la page entière doit pouvoir s'étaler sur plusieurs feuilles (à l'écran, seul le centre défile),
+   et le résultat (chiffres, vue 3D, plans, ordre) passe avant la liste des colis */
+@media print{
+  html.chg-page,html.chg-page body{height:auto !important;min-height:0 !important;overflow:visible !important;background:#fff !important}
+  html.chg-page #sp-root{display:block !important;height:auto !important;min-height:0 !important;overflow:visible !important;background:#fff !important}
+  html.chg-page #sp-top,html.chg-page #sp-rail,html.chg-page #sp-toasts,html.chg-page #sp-layers{display:none !important}
+  html.chg-page #sp-main{display:block !important;height:auto !important;overflow:visible !important;padding:0 !important}
+  .chg,.chg .lv-body{height:auto !important;min-height:0 !important;flex:none !important}
+  .chg .chg-grille{display:flex !important;flex-direction:column}
+  .chg .chg-droite{order:1}
+  .chg .chg-gauche{order:2}
+  .chg .pane-head h2{color:#000 !important}
+  .chg .notice{color:#000 !important;background:#fff !important;border:1px solid #bbb !important}
+  .chg-rang .grow b,.chg-lien,.chg-lien b{color:#000 !important}
+  .chg-plan{break-inside:avoid}
 }

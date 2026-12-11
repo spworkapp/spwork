@@ -125,7 +125,7 @@
       }
       const r = pt.slice(); r[a] = m; return r;
     };
-    const ordre = unites.slice().sort(tri);
+    const ordre = Array.isArray(tri) ? tri : unites.slice().sort(tri);
     for (let n = 0; n < ordre.length; n++) {
       const u = ordre[n];
       if (echec.has(u.c.id) || poids + u.poids > V.cu + EPS) { echec.add(u.c.id); restes.push(u); continue; }
@@ -161,21 +161,66 @@
     (a, b) => b.long - a.long || b.v - a.v, // les plus longs
     (a, b) => b.c.h - a.c.h || b.v - a.v // les plus hauts
   ];
-  /* plusieurs essais (ordres de tri, colis gerbables en premier ou non, pose serrée ou large) : on garde le plus rempli */
+  /* ordres qui tiennent compte des masses */
+  const TRIS_POIDS = [
+    (a, b) => b.poids - a.poids || b.v - a.v, // les plus lourds d'abord
+    (a, b) => a.poids - b.poids || b.v - a.v, // les plus légers d'abord
+    (a, b) => b.poids / b.v - a.poids / a.v || b.v - a.v // les plus denses d'abord
+  ];
+  /* les colis lourds au milieu de la file, les légers partagés entre le fond et les portes */
+  function lourdsAuMilieu(unites, part) {
+    const parPoids = unites.slice().sort((a, b) => a.poids - b.poids), n = Math.floor(parPoids.length * (1 - part));
+    const legers = parPoids.slice(0, n), lourds = parPoids.slice(n), v = (a, b) => b.v - a.v;
+    return legers.filter((u, i) => i % 2 === 0).sort(v).concat(lourds.sort(v), legers.filter((u, i) => i % 2 === 1).sort(v));
+  }
+  /* Répartition des masses. Le centre de gravité doit tomber entre 35 et 65 % de la longueur ; on vise 45 à 55 %.
+     Trois leviers, sans jamais défaire l'empilement : échanger des colis de mêmes cotes pour mettre les lourds au milieu,
+     retourner le chargement (fond ↔ portes), et avancer l'ensemble vers les portes quand il reste de la longueur. */
+  const ZONE = [0.35, 0.65], VISE = [0.45, 0.55];
+  function equilibrer(places, V) {
+    const P = places.reduce((s, q) => s + q.u.poids, 0), long = places.reduce((s, q) => Math.max(s, q.x + q.dx), 0);
+    if (!(P > 0)) return { places, cg: null, ecart: 0, decal: 0, long };
+    const marge = Math.max(0, V.L - long);
+    const retourne = l => l.map(q => Object.assign({}, q, { x: long - q.x - q.dx }));
+    const recentre = l => {
+      const groupes = new Map(), neuf = new Map();
+      l.forEach(q => { const k = [q.dx, q.dy, q.dz, q.u.c.gerbable ? 1 : 0].join('/'); if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(q); });
+      groupes.forEach(g => {
+        const us = g.map(q => q.u).sort((a, b) => b.poids - a.poids);
+        if (us[0].poids === us[us.length - 1].poids) return;
+        g.slice().sort((a, b) => Math.abs(a.x + a.dx / 2 - long / 2) - Math.abs(b.x + b.dx / 2 - long / 2) || a.z - b.z).forEach((q, i) => neuf.set(q, us[i]));
+      });
+      return neuf.size ? l.map(q => neuf.has(q) ? Object.assign({}, q, { u: neuf.get(q) }) : q) : null;
+    };
+    const mesure = l => {
+      const g = l.reduce((s, q) => s + q.u.poids * (q.x + q.dx / 2), 0) / P;
+      const decal = Math.min(marge, Math.max(0, Math.ceil(VISE[0] * V.L - g)));
+      const cg = (g + decal) / V.L;
+      return { l, decal, cg, ecart: Math.max(0, VISE[0] - cg, cg - VISE[1]) };
+    };
+    const variantes = [places, recentre(places), retourne(places)];
+    variantes.push(recentre(variantes[2]));
+    let top = null;
+    variantes.forEach(l => { if (!l) return; const m = mesure(l); if (!top || m.ecart < top.ecart - 0.002) top = m; });
+    return { places: top.decal ? top.l.map(q => Object.assign({}, q, { x: q.x + top.decal })) : top.l, cg: top.cg, ecart: top.ecart, decal: top.decal, long };
+  }
+  /* plusieurs essais (ordres de tri, colis gerbables en premier ou non, pose serrée ou large) :
+     on garde le plus rempli, puis à remplissage égal le mieux équilibré, puis le plus court */
   function meilleur(unites, V, jeu, leger) {
     const essais = [];
-    TRIS.slice(0, leger ? 2 : 4).forEach(t => {
+    TRIS.slice(0, leger ? 2 : 4).concat(leger ? TRIS_POIDS.slice(0, 1) : TRIS_POIDS).forEach(t => {
       [true, false].forEach(g => { [true, false].forEach(serre => {
         if (leger && !serre) return;
         essais.push([g ? (a, b) => (b.c.gerbable ? 1 : 0) - (a.c.gerbable ? 1 : 0) || t(a, b) : t, serre]);
       }); });
     });
+    (leger ? [0.5] : [0.5, 0.34, 0.2]).forEach(part => { essais.push([lourdsAuMilieu(unites, part), true]); if (!leger) essais.push([lourdsAuMilieu(unites, part), false]); });
     let top = null;
     essais.forEach(e => {
       const r = remplir(unites, V, jeu, e[0], e[1]);
       r.vol = r.places.reduce((s, q) => s + q.u.v, 0);
-      r.long = r.places.reduce((s, q) => Math.max(s, q.x + q.dx), 0);
-      if (!top || r.vol > top.vol + EPS || (Math.abs(r.vol - top.vol) <= EPS && r.long < top.long - EPS)) top = r;
+      Object.assign(r, equilibrer(r.places, V));
+      if (!top || r.vol > top.vol + EPS || (Math.abs(r.vol - top.vol) <= EPS && (r.ecart < top.ecart - 0.005 || (r.ecart <= top.ecart + 0.005 && r.long < top.long - EPS)))) top = r;
     });
     return top;
   }
@@ -196,8 +241,7 @@
       const r = meilleur(unites, V, jeu, leger || unites.length > 160);
       if (!r.places.length) break;
       r.places.sort((a, b) => a.x - b.x || a.z - b.z || a.y - b.y);
-      const mx = r.places.reduce((s, q) => s + q.u.poids * (q.x + q.dx / 2), 0);
-      camions.push({ places: r.places, poids: r.poids, vol: r.vol, long: r.long, cg: r.poids > 0 ? mx / r.poids / V.L : null,
+      camions.push({ places: r.places, poids: r.poids, vol: r.vol, long: r.long, cg: r.cg, decal: r.decal,
         sol: r.places.filter(q => q.z < EPS).reduce((s, q) => s + q.dx * q.dy, 0) });
       unites = r.restes;
     }
@@ -237,14 +281,15 @@
     scene.add(groupe, new THREE.AmbientLight(0xffffff, 0.72));
     const soleil = new THREE.DirectionalLight(0xffffff, 0.62); soleil.position.set(-0.5, 1, 0.8); scene.add(soleil);
     let lacet = -0.62, tangage = 0.42, recul = 1, portee = 1000, centre = new THREE.Vector3(), meshes = [], demande = 0, mort = false;
+    let decor = null;
+    const cadrer = () => {
+      const d = portee * recul * Math.min(2.2, Math.max(1, 1.5 / camera.aspect)); // en portrait, on recule pour tout voir
+      camera.position.set(centre.x + d * Math.cos(tangage) * Math.sin(lacet), centre.y + d * Math.sin(tangage), centre.z + d * Math.cos(tangage) * Math.cos(lacet));
+      camera.lookAt(centre);
+    };
     const dessiner = () => {
       if (mort || demande) return;
-      demande = requestAnimationFrame(() => {
-        demande = 0; if (mort) return;
-        const d = portee * recul * Math.min(2.2, Math.max(1, 1.5 / camera.aspect)); // en portrait, on recule pour tout voir
-        camera.position.set(centre.x + d * Math.cos(tangage) * Math.sin(lacet), centre.y + d * Math.sin(tangage), centre.z + d * Math.cos(tangage) * Math.cos(lacet));
-        camera.lookAt(centre); renderer.render(scene, camera);
-      });
+      demande = requestAnimationFrame(() => { demande = 0; if (mort) return; cadrer(); renderer.render(scene, camera); });
     };
     const tailler = () => { const w = boite.clientWidth || 1, hh = boite.clientHeight || 1; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); dessiner(); };
     const ro = new ResizeObserver(tailler); ro.observe(boite);
@@ -275,6 +320,7 @@
         const fond = new THREE.Mesh(new THREE.BoxGeometry(3, V.H, V.l), new THREE.MeshLambertMaterial({ color: nuit ? 0x2A2E33 : 0xCFC9C0, transparent: true, opacity: 0.55 }));
         fond.position.set(-1.5, V.H / 2, V.l / 2);
         groupe.add(caisse, sol, fond);
+        decor = { caisse, sol, fond };
         camion.places.forEach((q, i) => {
           const g = new THREE.Group(), geo = new THREE.BoxGeometry(q.dx, q.dz, q.dy);
           g.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: new THREE.Color(couleur(plan, q.u.c)) })));
@@ -291,6 +337,19 @@
         tailler();
       },
       etape(k) { meshes.forEach((m, i) => { m.visible = i < k; }); dessiner(); },
+      /* l'image de la vue, telle qu'elle est tournée à l'écran, pour l'impression : grand format, couleurs « papier » même en mode nuit */
+      image() {
+        if (mort || !decor) return '';
+        const w = 1800, hh = Math.round(w * (boite.clientHeight || 1) / (boite.clientWidth || 2));
+        const avant = [decor.caisse.material.color.getHex(), decor.sol.material.color.getHex(), decor.fond.material.color.getHex()];
+        decor.caisse.material.color.set(0x4B5157); decor.sol.material.color.set(0xCFC9C0); decor.fond.material.color.set(0xCFC9C0);
+        renderer.setPixelRatio(1); renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix();
+        cadrer(); renderer.render(scene, camera);
+        let url = ''; try { url = canvas.toDataURL('image/png'); } catch (e) { /* image indisponible */ }
+        decor.caisse.material.color.set(avant[0]); decor.sol.material.color.set(avant[1]); decor.fond.material.color.set(avant[2]);
+        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); tailler();
+        return url;
+      },
       detruire() { mort = true; cancelAnimationFrame(demande); ro.disconnect(); vider(); renderer.dispose(); try { renderer.forceContextLoss(); } catch (e) { /* rien */ } }
     };
   }
@@ -302,7 +361,7 @@
       const w = c.clientWidth || 600, e = w / V.L, hh = Math.max(40, Math.round(haut * e)), r = Math.min(2, window.devicePixelRatio || 1);
       c.style.height = hh + 'px'; c.width = Math.round(w * r); c.height = Math.round(hh * r);
       const x = c.getContext('2d'); x.setTransform(r, 0, 0, r, 0, 0);
-      const nuit = sombre();
+      const nuit = sombre() && !(S && S.papier); // sur papier, toujours en clair
       x.fillStyle = nuit ? '#171A1F' : '#F8F6F3'; x.fillRect(0, 0, w, hh);
       const vus = camion.places.map((q, i) => ({ q, i })).filter(o => o.i < k).sort((a, b) => cote ? b.q.y - a.q.y : a.q.z - b.q.z);
       x.font = '600 11px Barlow, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 1;
@@ -315,7 +374,7 @@
       x.strokeStyle = nuit ? 'rgba(255,255,255,.4)' : 'rgba(75,81,87,.7)'; x.lineWidth = 2; x.strokeRect(1, 1, w - 2, hh - 2);
     };
     const ro = new ResizeObserver(peindre); ro.observe(c);
-    return { el: c, peindre(n) { k = n; peindre(); }, detruire() { ro.disconnect(); } };
+    return { el: c, peindre(n) { if (n != null) k = n; peindre(); }, detruire() { ro.disconnect(); } };
   }
 
   /* =====================================================================
@@ -328,7 +387,7 @@
       h('button', { class: 'btn sm', type: 'button', onclick: choisirAffaire }, SP.icon('euro'), 'Reprendre une affaire'),
       h('button', { class: 'btn sm', type: 'button', onclick: importer }, SP.icon('upload'), 'Importer'),
       h('span', { class: 'grow' }),
-      h('button', { class: 'btn sm', type: 'button', onclick: () => window.print() }, SP.icon('doc'), 'Imprimer'),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => (S && S.imprimer ? S.imprimer() : window.print()) }, SP.icon('doc'), 'Imprimer'),
       h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
         if (!S.plan.colis.length && !S.plan.affaire) return;
         if (!await SP.confirm('Vider le plan de chargement en cours ? Les colis saisis seront effacés de cet appareil.', 'Vider le plan', true)) return;
@@ -338,8 +397,24 @@
     main.appendChild(h('div', { class: 'lv chg' }, bar, h('div', { class: 'lv-body' }, h('div', { class: 'pane chg-pane' },
       h('div', { class: 'pane-head' }, h('h2', { text: 'Plan de chargement' })), S.el.titre,
       h('div', { class: 'chg-grille' }, S.el.gauche, S.el.droite)))));
+    /* avant d'imprimer, la vue 3D est figée en image : un dessin WebGL ne s'imprime pas de façon fiable */
+    const papier = oui => { if (S !== st) return; st.papier = oui; st.vues.forEach(v => v.peindre()); };
+    const apresImpression = () => papier(false);
+    window.addEventListener('afterprint', apresImpression); S.subs.push(() => window.removeEventListener('afterprint', apresImpression));
+    const avantImpression = () => {
+      papier(true);
+      if (S !== st || !st.trois || Date.now() - (st.figee || 0) < 3000) return; // déjà figée par le bouton Imprimer
+      const boite = S.el.droite.querySelector('.chg-3d'), url = st.trois.image();
+      if (!boite || !url) return;
+      let img = boite.querySelector('.chg-3d-img');
+      if (!img) { img = h('img', { class: 'chg-3d-img', alt: 'Vue 3D du chargement' }); boite.appendChild(img); }
+      img.src = url; st.figee = Date.now();
+    };
+    window.addEventListener('beforeprint', avantImpression); S.subs.push(() => window.removeEventListener('beforeprint', avantImpression));
+    S.imprimer = () => { avantImpression(); const img = S.el.droite.querySelector('.chg-3d-img'); const go = () => window.print(); if (img && !img.complete) { img.onload = go; img.onerror = go; } else go(); };
     const surTheme = () => { if (S === st) resultat(); };
     window.addEventListener('sp-theme', surTheme); S.subs.push(() => window.removeEventListener('sp-theme', surTheme));
+    document.documentElement.classList.add('chg-page'); S.subs.push(() => document.documentElement.classList.remove('chg-page')); // repère pour les règles d'impression
     gauche(); calcul();
     return () => { clearTimeout(st.minuteur); st.subs.forEach(f => f()); nettoyer(st); if (S === st) S = null; };
   }
@@ -433,7 +508,7 @@
     if (!n) { out.push(h('div', { class: 'notice' }, h('b', { text: 'Aucun colis ne peut être chargé dans ce véhicule. ' }), 'Choisissez un modèle plus grand ou vérifiez les cotes.')); }
     const c = r.camions[S.onglet];
     if (c) {
-      const tv = c.vol / volV * 100, tp = c.poids / V.cu * 100, cg = c.cg == null ? null : Math.round(c.cg * 100), malCentre = cg != null && (cg < 35 || cg > 65);
+      const tv = c.vol / volV * 100, tp = c.poids / V.cu * 100, cg = c.cg == null ? null : Math.round(c.cg * 100), malCentre = cg != null && (cg < ZONE[0] * 100 || cg > ZONE[1] * 100);
       out.push(h('div', { class: 'stats chg-stats' },
         h('div', { class: n > 1 ? 'alerte' : null }, h('b', { text: String(n) }), h('span', { text: n > 1 ? 'Véhicules nécessaires' : 'Véhicule nécessaire' }), h('small', { text: V.nom })),
         h('div', null, h('b', { text: fmt(tv) + ' %' }), h('span', { text: 'Volume occupé' }), h('small', { text: m3(c.vol) + ' sur ' + m3(volV) })),
@@ -441,8 +516,8 @@
         h('div', null, h('b', { text: fmt(c.long / 100, 2) + ' m' }), h('span', { text: 'Plancher utilisé' }), h('small', { text: 'sur ' + fmt(V.L / 100, 2) + ' m · ' + fmt(c.sol / (V.L * V.l) * 100) + ' % du sol' }))));
       if (n > 1) out.push(h('div', { class: 'seg chg-onglets', role: 'group', 'aria-label': 'Véhicule affiché' }, r.camions.map((x, i) =>
         h('button', { type: 'button', 'aria-pressed': String(i === S.onglet), onclick: () => { S.onglet = i; resultat(); } }, 'Véhicule ' + (i + 1) + ' · ' + x.places.length + ' colis'))));
-      if (malCentre) out.push(h('div', { class: 'notice' }, h('b', { text: 'Charge mal répartie. ' }), 'Le centre de gravité est à ' + cg + ' % de la longueur (' + (cg < 35 ? 'trop vers le fond' : 'trop vers les portes') + '). Déplacez les colis lourds vers le milieu ou voyez avec le transporteur.'));
-      else if (cg != null) out.push(h('div', { class: 'small muted', text: 'Centre de gravité à ' + cg + ' % de la longueur depuis le fond (zone conseillée : 35 à 65 %).' }));
+      if (malCentre) out.push(h('div', { class: 'notice' }, h('b', { text: 'Charge mal répartie. ' }), 'Le centre de gravité est à ' + cg + ' % de la longueur (' + (cg < 35 ? 'trop vers le fond' : 'trop vers les portes') + '), malgré le placement des colis lourds au plus près du milieu. Répartissez sur un véhicule de plus ou voyez avec le transporteur.'));
+      else if (cg != null) out.push(h('div', { class: 'notice info' }, h('b', { text: 'Masses réparties : centre de gravité à ' + cg + ' % de la longueur. ' }), 'Zone à respecter : 35 à 65 % depuis le fond.' + (c.decal >= 1 ? ' Pour y parvenir, le chargement démarre à ' + fmt(c.decal) + ' cm du fond : calez ou sanglez ce vide côté cabine.' : '')));
     }
     if (r.impossibles.length) out.push(h('div', { class: 'notice' }, h('b', { text: pluriel(r.nImp, 'colis non chargé', 'colis non chargés') + ' : ' }),
       r.impossibles.map(x => x.n + ' × ' + (x.c.des || 'colis sans nom') + ' (' + x.raison + ')').join(' ; ') + '.'));
@@ -463,7 +538,7 @@
         rangs.forEach((li, i) => li.classList.toggle('apres', i >= k));
       };
       out.push(h('section', { class: 'card chg-bloc' },
-        h('div', { class: 'row' }, h('h3', { class: 'grow', text: 'Vue 3D' }), h('span', { class: 'small muted', text: 'Glisser pour tourner · molette pour zoomer' })),
+        h('div', { class: 'row' }, h('h3', { class: 'grow', text: 'Vue 3D' }), h('span', { class: 'small muted chg-aide', text: 'Glisser pour tourner · molette pour zoomer' })),
         boite3,
         h('div', { class: 'chg-etape' }, h('label', { for: 'chg-etape', class: 'small muted', text: 'Ordre de chargement' }), curseur, lib)));
       out.push(h('section', { class: 'card chg-bloc' },
